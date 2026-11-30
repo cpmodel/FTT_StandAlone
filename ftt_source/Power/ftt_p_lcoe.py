@@ -204,10 +204,15 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     data['MCOC'] = bcet[:, :, 0]
     data['MCFC'] = bcet[:, :, c2ti['11 Decision Load Factor']]  # Marginal capacity factor
 
-    # Marginal costs
-    data['MWMC'] = bcet[:, :, 0] + bcet[:, :, 4] + bcet[:, :, 6]
+    # Marginal costs for dispatch. Fuel costs include the yearly fuel price index (FPIX).
+    # The O&M input includes fixed O&M, which does not affect dispatch;
+    # assume 25% of O&M is variable until the cost data separate the two.
+    # TODO: When premature replacement is integrated in Power, add a separate variable
+    # for variable O&M so replacement can include total O&M without changing dispatch costs.
+    variable_om_share = 0.25
+    data['MWMC'] = carbon + fuel + variable_om_share * om
 
-    data['MMCD'] = np.sqrt(bcet[:, :, 1] ** 2 + bcet[:, :, 5] ** 2 + bcet[:, :, 7] ** 2)
+    data['MMCD'] = np.sqrt(carbon_sd ** 2 + fuel_sd ** 2 + (variable_om_share * om_sd) ** 2)
 
       
     # Check if METC is nan
