@@ -45,6 +45,12 @@ class GUIState:
         self.result_type = "levels"  # Options: "levels", "absolute_diff", "relative_diff"
         self.dim_selections = [{} for _ in range(4)]
         self.dim_aggregate = [False, False, False, False]
+        # Scope and policy package (policy-focused pages)
+        self.selected_countries = []
+        self.selected_modules = ['FTT-P', 'FTT-Tr']
+        self.end_year = 2050
+        self.policies = []
+        self.package_name = 'S1'
         self.dim_selection_cache = {}
         self.dim_aggregate_cache = {}
 

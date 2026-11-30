@@ -19,7 +19,7 @@ def set_linear_coal_phase_out(coal_phaseout, mwka, mwka_lag, mewk_lag, year, tec
     there is more time and they get to 2045.'''
 
     # Return unchanged if the coal phase-out is turned off
-    if coal_phaseout[0,0,0] == 0:
+    if np.all(coal_phaseout == 0):
         return mwka
 
 
@@ -38,8 +38,11 @@ def set_linear_coal_phase_out(coal_phaseout, mwka, mwka_lag, mewk_lag, year, tec
 
         return mwka
 
+    # The first 38 regions of the classification (except index 31) are the rich ones. Every other region,
+    # including countries added after the original 71, gets the longer phase-out.
+    n_regions = mwka.shape[0]
     rich_region_indices = [i for i in range(38) if i != 31]
-    other_regions = [i for i in range(71) if i not in rich_region_indices]
+    other_regions = [i for i in range(n_regions) if i not in rich_region_indices]
 
     mwka = set_MWKA(mwka, rich_region_indices, n_years=11)
     mwka = set_MWKA(mwka, other_regions, n_years=21)

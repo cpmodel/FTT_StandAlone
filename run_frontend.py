@@ -48,6 +48,8 @@ if _is_interactive():
 from nicegui import ui
 
 from GUI.page_run import render_run_page
+from GUI.page_scope import render_scope_page
+from GUI.page_policies import render_policies_page
 from GUI.page_results import render_results_page
 from GUI.page_figures import render_figures_page
 from GUI.page_settings import render_settings_page
@@ -56,6 +58,14 @@ from GUI.page_settings import render_settings_page
 @ui.page('/', title='Run | FTT')
 def run_page():
     render_run_page()
+
+@ui.page('/scope', title='Scope | FTT')
+def scope_page():
+    render_scope_page()
+
+@ui.page('/policies', title='Policies | FTT')
+def policies_page():
+    render_policies_page()
 
 @ui.page('/results', title='Results | FTT')
 def results_page():

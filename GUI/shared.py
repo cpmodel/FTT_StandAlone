@@ -39,6 +39,8 @@ def shared_layout():
             # If adding a new page, the button name, route, and icon 
             # (if desired) should be added here
             for label, path, icon in [
+                ('Scope', '/scope', 'public'),
+                ('Policies', '/policies', 'tune'),
                 ('Run', '/', 'play_circle'),
                 ('Results', '/results', 'insights'),
                 ('Figures', '/figures', 'bar_chart'),
