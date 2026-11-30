@@ -16,6 +16,8 @@ Functions included:
 import numpy as np
 from numba import njit, prange
 
+from ftt_source.support.divide import divide
+
 
 
 
@@ -26,7 +28,7 @@ from numba import njit, prange
 
 # Jit-in-time compilation. Comment this line out if you need to debug *in* the function
 @njit(cache=True, parallel=True)  # Removed fastmath=True to prevent inf/nan from unsafe float ops
-def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_techs, num_loadbands, nuclear_idx):
+def dspch(MWDD, is_storage, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_techs, num_loadbands, nuclear_idx):
     """
     Calculates dispatch of capacity.
 
@@ -37,6 +39,8 @@ def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_tec
     -----------
     MWDD: NumPy array
         Matrix of load band tech suitability
+    is_storage: NumPy array
+        Storage technologies (1) by region; these are not dispatched
     MEWS: NumPy array
         Market shares for the current year
     MKLB: NumPy array
@@ -90,8 +94,8 @@ def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_tec
         d_slb = np.zeros((num_techs, num_loadbands))
         cflb = np.zeros((num_techs, num_loadbands))
         q = 0
-        # Shares of capacity by tech
-        s_i = s_not_var * MEWS[r]
+        # Shares of capacity by tech. Storage is not dispatched: its load factor falls back to MWLO
+        s_i = s_not_var * (1.0 - is_storage[r]) * MEWS[r]
         # Shares of capacity by load band
         klb = np.zeros((num_loadbands))
         klb[:5] = MKLB[r, :5]
@@ -274,3 +278,42 @@ def calculate_load_factors_from_dispatch(data, titles, elec_idx):
         data['MEWL']
     )
     
+
+def apply_availability(data, must_run):
+    """
+    Must-run plants are limited by availability rather than cost: outages and idled plants
+    (e.g. Japanese nuclear), water for hydro, and waste and heat demand for waste and biomass.
+    Scale their load-band capacity factors so they run at their observed load factor MWLO.
+    """
+    dispatched_cf = divide(np.sum(data['MSLB'][:, :, :5] * data['MLLB'][:, :, :5], axis=2),
+                           np.sum(data['MSLB'][:, :, :5], axis=2))
+    availability = np.where((must_run == 1) & (data['MWLO'] > 0.0) & (dispatched_cf > 0.0),
+                            divide(data['MWLO'], dispatched_cf), 1.0)
+    data['MLLB'][:, :, :5] *= availability[:, :, None]
+
+
+def calibrate_derating(data, observed_cf, is_dispatchable, must_run):
+    """
+    Derating of the load-band capacity factors of each flexible (dispatchable, not must-run)
+    technology, so that it reaches its observed load factor. Kept fixed in projections, so
+    dispatch determines the change in load factors, not their level.
+    Bounded between 0.1 and 3, so that large dispatch errors (e.g. combined heat and power
+    that dispatch hardly runs) are not magnified in projections.
+    Call after calculate_load_factors_from_dispatch.
+    """
+    is_flexible = (is_dispatchable == 1) & (must_run == 0)
+    valid = is_flexible & (observed_cf > 0.0) & (data['MEWL'] > 0.0)
+    derating = np.clip(divide(observed_cf, data['MEWL']), 0.1, 3.0)
+    return np.where(valid, derating, 1.0)
+
+
+def derate_load_bands(data, derating, must_run):
+    """
+    Scale the load-band capacity factors of all but the must-run technologies.
+    Capacity factors are capped at 1.
+
+    Real systems hold spare dispatchable capacity, so these plants run fewer hours
+    than their load band implies.
+    """
+    derating = np.where(must_run == 1, 1.0, derating)
+    data['MLLB'][:, :, :5] = np.minimum(data['MLLB'][:, :, :5] * derating[:, :, None], 1.0)
