@@ -27,6 +27,8 @@ Ideally, FTT:Power is updated every one or two years. Historical generation was 
 Note - WB has access to Enerdata that wasn't used in the current, but might be used in the future!
 
 ### Calibration (the gamma values)
+Dispatch cost dispersion is the capacity-share-weighted RMS of marginal-cost standard deviations, normalized by the total eligible share in each load band. Adding ineligible capacity (such as wind or solar) must not narrow this dispersion by itself. This does not change the input cost standard deviations or coal's load-band eligibility.
+
 The FTT model is calibrated to ensure a historical trends do not suddenly change in the absence of new policies. We ensure the second derivative of the shares (MEWS) variable is approximately zero. We estimate a gamma value per country and per technology. 
 1. To calibrate the gamma values, first run the gamma_value_automation.py file; this will give you a starting point for gamma values.
 2. Then run the model in the frontend to check if any manual adjustment need to be made

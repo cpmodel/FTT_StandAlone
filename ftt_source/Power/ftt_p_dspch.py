@@ -133,7 +133,15 @@ def dspch(MWDD, is_storage, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regi
 
             for i in range(num_loadbands - 1): # NOT intermittent renewables
                 # TODO: In FORTRAN, MMC1 is chosen (which does not include negative carbon prices for BECCS). Switch either. 
-                sig = np.sqrt(np.sum(dd[:,i] * MMCD_lag[r]**2 * MEWS[r]))
+                eligible_share = np.sum(dd[:,i] * MEWS[r])
+                if eligible_share <= 0.0:
+                    p_tech[:, i] = np.zeros((num_techs))
+                    continue
+                # Normalize within the band so VRE growth does not narrow the cost distribution.
+                sig = np.sqrt(np.sum(dd[:,i] * MMCD_lag[r]**2 * MEWS[r]) / eligible_share)
+                if sig <= 0.001:
+                    p_tech[:, i] = np.zeros((num_techs))
+                    continue
                 exponent = -(MWMC_lag[r] - m0) / sig
                 fn = np.zeros((num_techs))
                 # Approximate exponential
@@ -142,7 +150,7 @@ def dspch(MWDD, is_storage, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regi
                 fn[exponent <= -20] = 1e-9
                 
                 # Multinomial logit or simplification
-                if (np.sum(dd[:,i] * s_i) > 0 and sig > 0.001 and np.sum(dd[:,i] * s_i * fn) > 0):
+                if (np.sum(dd[:,i] * s_i) > 0 and np.sum(dd[:,i] * s_i * fn) > 0):
 
                     p_tech[:, i] = dd[:,i]*s_i*fn / np.sum(dd[:,i]*s_i*fn)
 
