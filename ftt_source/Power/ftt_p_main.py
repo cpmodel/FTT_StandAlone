@@ -204,22 +204,11 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         # Calculate load factor (MEWL) and generation by load-band in place
         calculate_load_factors_from_dispatch(data, titles, elec_idx)
 
-        # Adjust capacity factors for VRE due to curtailment, and to cover efficiency losses during
-        # Gross Curtailed electricity
-        data['MCGA'] = data['MCRT'] * np.sum(Svar * data['MEWG'], axis=1)
+        # Adjust capacity factors for VRE due to curtailment and storage losses.
+        data['MCRG'] = data['MCRT'] * np.sum(Svar * data['MEWG'], axis=1)
 
-        # Net curtailed generation
-        # Remove long-term storage demand and assume that at least 45% of gross curtailment is retained.
-        # On average 45% of curtailed electricity can be reused for long-term storage:
-        # Source: https://www.frontiersin.org/articles/10.3389/fenrg.2020.527910/full
-        data['MCNA'] = np.maximum(data['MCGA'] - 0.45 * 2 * data['MLSG'], 0.55 * data['MCGA'])
-
-        # Impact of net curtailment on load factors for VRE technologies
-        # Scale down the curtailment rate by taking into account the electricity that is actually used for long-term storage
-        data['MCTN'] = data['MCTG'] * divide(data['MCNA'], data['MCGA'])[:, None]
-
-        # Total additional electricity that needs to be generated
-        data['MADG'] = data['MCGA'] - data['MCNA'] + data['MSSG']
+        # Curtailed electricity is not credited as recovered by storage.
+        data['MADG'] = data['MSSG']
 
         # C02 emissions for carbon costs (MtC02)
         data['MEWE'] = data['MEWG'] * data['BCET'][:, :, c2ti['15 Emissions (tCO2/GWh)']] / 1e6
@@ -295,8 +284,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         data['MRES'] = mres
 
         # Take into account curtailment again:
-        data["MEWL"] = data["MEWL"] * (1 - data["MCTN"])
-        data['BCET'][:, :, c2ti['11 Decision Load Factor']] *= (1 - data["MCTN"])
+        data["MEWL"] = data["MEWL"] * (1 - data["MCTG"])
+        data['BCET'][:, :, c2ti['11 Decision Load Factor']] *= (1 - data["MCTG"])
         
         # =====================================================================
         # Initialise the LCOE variables
@@ -455,23 +444,12 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             #  Update variables wrt curtailment
             # =============================================================
 
-            # Adjust capacity factors for VRE due to curtailment, and to cover efficiency losses during
-            # Gross Curtailed electricity
+            # Adjust capacity factors for VRE due to curtailment and storage losses.
             
-            data['MCGA'] = data['MCRT'] * np.sum(Svar * data['MEWG'], axis=1)
+            data['MCRG'] = data['MCRT'] * np.sum(Svar * data['MEWG'], axis=1)
 
-            # Net curtailed generation
-            # Remove long-term storage demand and assume that at least 45% of gross curtailment is retained.
-            # On average 45% of curtailed electricity can be reused for long-term storage:
-            # Source: https://www.frontiersin.org/articles/10.3389/fenrg.2020.527910/full
-            data['MCNA'] = np.maximum(data['MCGA'] - 0.45 * 2 * data['MLSG'], 0.55 * data['MCGA'])
-            # Impact of net curtailment on load factors for VRE technologies
-            # Scale down the curtailment rate by taking into account the curtailment used for long-term storage
-            data['MCTN'] = data['MCTG'] * divide(data['MCNA'], data['MCGA'])[:, None]
-            
-            
-            # Total additional electricity that needs to be generated
-            data['MADG'] = data['MCGA'] - data['MCNA'] + data['MSSG']
+            # Curtailed electricity is not credited as recovered by storage.
+            data['MADG'] = data['MSSG']
             
             # Update generation
             denominator = np.sum(data['MEWS'] * data['MEWL'], axis=1)
@@ -574,8 +552,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             
             
             # Take into account curtailment, computed above:
-            data["MEWL"] = data["MEWL"] * (1 - data["MCTN"])
-            data['BCET'][:, :, c2ti['11 Decision Load Factor']] *= (1 - data["MCTN"])
+            data["MEWL"] = data["MEWL"] * (1 - data["MCTG"])
+            data['BCET'][:, :, c2ti['11 Decision Load Factor']] *= (1 - data["MCTG"])
             
             
             # Calculate levelised cost again
