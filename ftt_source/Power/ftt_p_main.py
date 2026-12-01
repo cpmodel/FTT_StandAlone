@@ -216,6 +216,14 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
 
         # Generation by load-band, keeping the observed load factors
         calculate_load_factors_from_dispatch(data, titles, elec_idx)
+        calibration_error = np.abs(data['MEWL'] - observed_mewl)
+        unmatched = ((Svar == 0) & (Smustrun == 0) & (data['MEWS'] > 0.0)
+                     & (observed_mewl > 0.0) & (calibration_error > 1e-6))
+        if unmatched.any():
+            print(f"Warning: Power dispatch calibration in {year}: "
+                  f"{np.count_nonzero(unmatched)} region/technology pairs cannot match "
+                  f"observed load factors within multiplier bounds 0.1-3. "
+                  f"Maximum error: {calibration_error[unmatched].max() * 100:.2f} percentage points.")
         data['MEWL'] = observed_mewl.copy()
 
         # Adjust capacity factors for VRE due to curtailment, and to cover efficiency losses during

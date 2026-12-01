@@ -19,8 +19,6 @@ from numba import njit, prange
 from ftt_source.support.divide import divide
 
 
-
-
 # %% dispatch function
 # -----------------------------------------------------------------------------
 # ------------------------- DISPATCH of capacity ------------------------------
@@ -132,7 +130,7 @@ def dspch(MWDD, is_storage, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regi
         while (s_i.sum() > crit and q < 50):
 
             for i in range(num_loadbands - 1): # NOT intermittent renewables
-                # TODO: In FORTRAN, MMC1 is chosen (which does not include negative carbon prices for BECCS). Switch either. 
+                # TODO: Decide whether negative carbon costs for BECCS should affect dispatch.
                 eligible_share = np.sum(dd[:,i] * MEWS[r])
                 if eligible_share <= 0.0:
                     p_tech[:, i] = np.zeros((num_techs))
@@ -207,7 +205,7 @@ def dspch(MWDD, is_storage, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regi
         cflb = np.where(cflb==0, 1, cflb)
 
         # Save in data dict
-        MLLB[r, :, :] = cflb * 1
+        MLLB[r, :, :] = cflb
 
         # Upper share limit: set to ones for now (no upper limit, but
         # resistance to 100% market shares for any single tech)
@@ -277,8 +275,7 @@ def calculate_load_factors_from_dispatch(data, titles, elec_idx):
     # Store generation by load band (region x tech x lb)
     data['Gen_by_lb'] = glb3
 
-    # Use default load factors for near-zero values (matching Cascading's simulation period behavior)
-    # Cascading line 664: uses <= 0.0001 threshold in simulation period
+    # Use default load factors for near-zero values.
     zero_lf = data['MEWL'] <= 0.0001
     data['MEWL'] = np.where(
         zero_lf,
@@ -302,17 +299,33 @@ def apply_availability(data, must_run):
 
 def calibrate_derating(data, observed_cf, is_dispatchable, must_run):
     """
-    Derating of the load-band capacity factors of each flexible (dispatchable, not must-run)
-    technology, so that it reaches its observed load factor. Kept fixed in projections, so
-    dispatch determines the change in load factors, not their level.
-    Bounded between 0.1 and 3, so that large dispatch errors (e.g. combined heat and power
-    that dispatch hardly runs) are not magnified in projections.
+    Calibrate effective utilisation of each flexible (dispatchable, not must-run)
+    technology, accounting for the per-band cap of 1 in derate_load_bands.
+    Kept fixed in projections, so dispatch determines changes rather than levels.
+    Bounded between 0.1 and 3; unreachable targets use the nearest bound.
     Call after calculate_load_factors_from_dispatch.
     """
     is_flexible = (is_dispatchable == 1) & (must_run == 0)
-    valid = is_flexible & (observed_cf > 0.0) & (data['MEWL'] > 0.0)
-    derating = np.clip(divide(observed_cf, data['MEWL']), 0.1, 3.0)
-    return np.where(valid, derating, 1.0)
+    capacity = data['MSLB'][:, :, :5]
+    total_capacity = capacity.sum(axis=2)
+    valid = is_flexible & (observed_cf > 0.0) & (total_capacity > 0.0)
+    derating = np.ones_like(observed_cf)
+    if not valid.any():
+        return derating
+
+    weights = capacity[valid] / total_capacity[valid, None]
+    factors = data['MLLB'][:, :, :5][valid]
+    target = observed_cf[valid]
+    lower = np.full(target.shape, 0.1)
+    upper = np.full(target.shape, 3.0)
+    for _ in range(40):
+        midpoint = (lower + upper) / 2
+        achieved = np.sum(weights * np.minimum(factors * midpoint[:, None], 1.0), axis=1)
+        below_target = achieved < target
+        lower = np.where(below_target, midpoint, lower)
+        upper = np.where(below_target, upper, midpoint)
+    derating[valid] = (lower + upper) / 2
+    return derating
 
 
 def derate_load_bands(data, derating, must_run):
@@ -320,8 +333,8 @@ def derate_load_bands(data, derating, must_run):
     Scale the load-band capacity factors of all but the must-run technologies.
     Capacity factors are capped at 1.
 
-    Real systems hold spare dispatchable capacity, so these plants run fewer hours
-    than their load band implies.
+    Band hours are representative: calibration allows higher or lower effective
+    utilisation than the nominal band, rather than only correcting for outages.
     """
     derating = np.where(must_run == 1, 1.0, derating)
     data['MLLB'][:, :, :5] = np.minimum(data['MLLB'][:, :, :5] * derating[:, :, None], 1.0)

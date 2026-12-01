@@ -29,6 +29,8 @@ Note - WB has access to Enerdata that wasn't used in the current, but might be u
 ### Calibration (the gamma values)
 Dispatch cost dispersion is the capacity-share-weighted RMS of marginal-cost standard deviations, normalized by the total eligible share in each load band. Adding ineligible capacity (such as wind or solar) must not narrow this dispersion by itself. This does not change the input cost standard deviations or coal's load-band eligibility.
 
+Flexible-plant load-factor calibration adjusts effective utilisation above or below representative band hours, rather than only correcting for availability. It accounts for the per-band capacity-factor cap of 1. Multipliers remain bounded to 0.1-3 and are held fixed in projections. A warning reports historical targets that cannot be matched within these bounds; historical output still retains the observed load factors.
+
 The FTT model is calibrated to ensure a historical trends do not suddenly change in the absence of new policies. We ensure the second derivative of the shares (MEWS) variable is approximately zero. We estimate a gamma value per country and per technology. 
 1. To calibrate the gamma values, first run the gamma_value_automation.py file; this will give you a starting point for gamma values.
 2. Then run the model in the frontend to check if any manual adjustment need to be made
@@ -44,6 +46,7 @@ The FTT model is calibrated to ensure a historical trends do not suddenly change
 3. You can also check efficiency and [GHG emissions](https://www.ipcc.ch/site/assets/uploads/2018/02/ipcc_wg3_ar5_annex-iii.pdf#page=7), which change with slow changes of technologies.  Note that emissions are computed bottom-up, but there is a top-down correction to ensure our overall emissions are correct in E3ME.
 4. Update efficiencies of storage technologies if needed.
 5. Update the learning rate. We use learning rates from literature. It may be worth revisiting every 5 to 10 years, depending on the novelty of the technology and speed of deployment. The last update was done in early 2022 for solar and wind technologies, as well as storage technologies based on [Way et al](https://www.sciencedirect.com/science/article/pii/S254243512200410X). 
+6. BCET's cannibalisation factor reduces the value factor of wind and solar as their generation shares rise. Update the baseline value factors and cannibalisation factors together.
 
 ### Classification
 1. Update which technologies should be included. Are there new technologies we should include? Do we have the data to split rooftop solar from utility-scale solar? Can we add storage technologies / hydrogen? And have some technologies been relegated to the dustbin?
