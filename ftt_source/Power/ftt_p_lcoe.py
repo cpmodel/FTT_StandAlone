@@ -185,10 +185,13 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     mewg = data['MEWG'].reshape(bcet.shape[0], bcet.shape[1])
     gen_share = np.divide(mewg, mewg.sum(axis=1, keepdims=True),
                           out=np.zeros_like(mewg), where=mewg.sum(axis=1, keepdims=True) > 0)
+    
+    # Blank inputs are loaded as zero; use a neutral baseline of 1 for values below 0.01.
+    # Apply this before cannibalisation so the 0.5 floor does not mask the fallback.
+    value_factor = np.where(value_factor < 0.01, 1.0, value_factor)
     value_factor = np.where(cannibalisation != 0,
                             np.maximum(0.5, value_factor * (1 + gen_share * cannibalisation)),
                             value_factor)
-    value_factor = np.where(value_factor < 0.01, 1.0, value_factor)
     if gamma_mode == 'additive':
         lcoe_mu_gamma = (lcoe_mu_all_policies + gamma) / value_factor
     else:
