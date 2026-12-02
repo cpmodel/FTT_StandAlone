@@ -3,7 +3,7 @@
 ## Modules
 This repository contains a family of Future Technology Transformation (FTT) models. Models that are included are:
 
-* FTT:Power (Mercure, 2012) - updated to 2022 (generation) and 2023 (prices)
+* FTT:Power (Mercure, 2012) - updated to 2024 (generation) and 2023 (prices)
 * FTT:Heat (Knobloch et al, 2017) data up to 2020
 * FTT:Industrial heat
 * FTT:Transport (Mercure et al, 2018) - data up to 2022
