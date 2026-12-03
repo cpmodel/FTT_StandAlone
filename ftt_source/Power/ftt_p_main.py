@@ -64,7 +64,6 @@ from ftt_source.support.divide import divide
 from ftt_source.support.check_market_shares import check_market_shares
 from ftt_source.support.get_vars_to_copy import get_domain_vars_to_copy
 from ftt_source.Power.ftt_p_rldc import rldc
-from ftt_source.Power.ftt_p_early_scrapping_costs import early_scrapping_costs
 from ftt_source.Power.ftt_p_dspch import (dspch, calculate_load_factors_from_dispatch, apply_availability,
                                           calibrate_derating, derate_load_bands)
 from ftt_source.Power.ftt_p_lcoe import get_lcoe, set_carbon_tax
@@ -247,10 +246,6 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
 
         # C02 emissions for carbon costs (MtC02)
         data['MEWE'] = data['MEWG'] * data['BCET'][:, :, c2ti['15 Emissions (tCO2/GWh)']] / 1e6
-
-        # Compute early scrapping costs
-        # TODO: check it makes sense. It does not seem to be used elsewhere
-        early_scrapping_costs(data, time_lag, c2ti)
 
         data["MEWI"] = get_sales_yearly(
             data["MEWK"],
@@ -523,9 +518,6 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
                 dt,
             )
 
-            
-            # TODO: review, compute cost of early scrapping
-            mesc_vec, melf_vec = early_scrapping_costs(data, data_dt, c2ti)
             # =============================================================
             # Learning-by-doing
             # =============================================================
