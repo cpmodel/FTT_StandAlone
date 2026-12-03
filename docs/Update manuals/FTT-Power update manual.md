@@ -24,19 +24,14 @@ Ideally, FTT:Power is updated every one or two years. Historical generation was 
 4. Verify that LCOE estimates in the model are roughly in accordance with independent estimates. You can compare for instance compare with BNEF if you have access or [Lazard prices](https://www.lazard.com/research-insights/levelized-cost-of-energyplus/).
 5. Adjust the currency conversions in the code to the new currency (for instance, from 2013USD to 2023USD). Ideally, this is done automatically from histend.
 
-Note - WB has access to Enerdata that wasn't used in the current, but might be used in the future!
-
 ### Calibration (the gamma values)
-Dispatch cost dispersion is the capacity-share-weighted RMS of marginal-cost standard deviations, normalized by the total eligible share in each load band. Adding ineligible capacity (such as wind or solar) must not narrow this dispersion by itself. This does not change the input cost standard deviations or coal's load-band eligibility.
-
-Flexible-plant load-factor calibration adjusts effective utilisation above or below representative band hours, rather than only correcting for availability. It accounts for the per-band capacity-factor cap of 1. Multipliers remain bounded to 0.1-3 and are held fixed in projections. A warning reports historical targets that cannot be matched within these bounds; historical output still retains the observed load factors.
-
 The FTT model is calibrated to ensure a historical trends do not suddenly change in the absence of new policies. We ensure the second derivative of the shares (MEWS) variable is approximately zero. We estimate a gamma value per country and per technology. 
-1. To calibrate the gamma values, first run the gamma_value_automation.py file; this will give you a starting point for gamma values.
+1. In the latest version, gamma values did not improve hindcasting accuracy and were set to zero.
+2. To calibrate the gamma values, first run the gamma_value_automation.py file; this will give you a starting point for gamma values.
 2. Then run the model in the frontend to check if any manual adjustment need to be made
 3. Pick a start date which gives you 5 years of historical data, and an end date with 5 year of future data
 4. Per technology, adjust gamma values, if still necessary, to ensure historical trends continue. The gamma value is considered a "price premium". Positive gamma values will make the technology less attractive, negative values will make it more attractive. Gamma values are between -1 and 1. When you encounter larger values (above 0.5), you may need to explore structural and data issues.
-5. Save the gamma values in Inputs/_MasterFiles/FTT-P/FTT-P-24x70_2021_S[0-1-2].xlsx. 
+5. Save the gamma values in Inputs/S0/FTT-P/BCET.csv 
 
 ## Less frequent updates
 
