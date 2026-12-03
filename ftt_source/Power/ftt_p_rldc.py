@@ -34,7 +34,8 @@ from ftt_source.paths import get_utility_path
 
 #%% FEQS
 def feqs(a):
-    return np.maximum(a, 1e-3)
+    """Floor a scalar RLDC value without NumPy array overhead."""
+    return max(a, 1e-3)
 
 
 def get_wind_solar_indices(titles):
@@ -285,7 +286,20 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
     if 'SCA' in titles and sector_coupling:
         data = battery_costs(data, time_lag, year, t, titles, histend)
 
+    generation_by_region = np.sum(data['MEWG'], axis=1)
+    vre_generation_by_region = np.sum(Svar * data['MEWG'], axis=1)
+    vre_capacity_share_by_region = np.sum(Svar * data['MEWS'], axis=1)
+    firm_capacity_share_by_region = np.sum(S_not_var * data['MEWS'], axis=1)
+    firm_capacity_by_region = np.sum(S_not_var * data['MEWK'], axis=1)
+    average_load_factor_by_region = np.sum(data['MEWS'] * data['MEWL'], axis=1)
+    vre_weighted_load_factor_by_region = np.sum(Svar * data['MEWS'] * data['MEWL'], axis=1)
+    storage_allocation_by_region = np.rint(data['MSAL'])
+
     for r in range(len(titles['RTI'])):
+        storage_allocation = storage_allocation_by_region[r]
+        regional_generation = generation_by_region[r]
+        vre_generation = vre_generation_by_region[r]
+        vre_capacity_share = vre_capacity_share_by_region[r]
 
         # SHORT-TERM STORAGE
         # Multidimensional polynomial from Ueckerdt et al. (2017)
@@ -330,8 +344,8 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         data['MLB0'][r, 1] = rldc_prod[5]
         data['MLB0'][r, 0] = rldc_prod[6]
         data['MLB0'][r, 4] = rldc_prod[7]
-        if np.sum(Svar*data['MEWS'][r]) > 0.0:
-            CFvar = np.sum(Svar * data['MEWS'][r] * data['MEWL'][r]) / np.sum(Svar*data['MEWS'][r])
+        if vre_capacity_share > 0.0:
+            CFvar = vre_weighted_load_factor_by_region[r] / vre_capacity_share
         else:
             CFvar = 1.0
 
@@ -356,8 +370,8 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         # Normalise MKLB[r, :5] by using non-VRE MEWS (they have to sum to the same amount)
         # Given that MEWS adds to 1, so should MKLB do now
         data['MKLB'][r, :5] = data['MLB1'][r, :5] / data['MLB1'][r, :5].sum()
-        data['MKLB'][r, :5] = data['MKLB'][r, :5] * np.sum(S_not_var*data['MEWS'][r])
-        data['MKLB'][r, 5] = np.sum(Svar * data['MEWS'][r])
+        data['MKLB'][r, :5] = data['MKLB'][r, :5] * firm_capacity_share_by_region[r]
+        data['MKLB'][r, 5] = vre_capacity_share
 
         if abs(data['MKLB'][r].sum() - 1.0) > 1e-5:       # MKLB should sum to ~1
             print(f"Warning: Sum of MKLB for region {r} is not approximately 1. Current sum: {data['MKLB'][r].sum()}")
@@ -373,7 +387,7 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         # Correct for this by using the average load factor
         # TODO: figure out why this does not sum to 1 (usually 1-5% deviation, sometimes much more)
         # It does not seem MGLB is used elsewhere in the model.
-        data['MGLB'][r] = data['MKLB'][r] * CFLB / np.sum(data['MEWS'][r] * data['MEWL'][r])
+        data['MGLB'][r] = data['MKLB'][r] * CFLB / average_load_factor_by_region[r]
         # if not np.isclose(data['MGLB'][r].sum(), 1.0, atol=0.05): # MGLB should sum to ~1
         #     print(f"Warning: Sum of MGLB for region {r} is not approximately 1. Current sum: {data['MGLB'][r].sum()}")
 
@@ -388,7 +402,7 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         Hp = data['MLB0'][r, 4]
 
         # Non-VRE capacity (or firm capacity)
-        cap_notvre = np.sum(S_not_var * data['MEWK'][r])
+        cap_notvre = firm_capacity_by_region[r]
 
         # Hp, peak height, is equal to residual peak load (without LT storage)
         # For LT storage to fill this in, we need MLSC = Hp*(tot_peak_load) - MEWK_non_vre
@@ -401,7 +415,7 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         cap_needed = (0.5 + smoothing_fn) * cap_needed_1 + (0.5 - smoothing_fn) * cap_needed_0
         data['MLSC'][r] = max(cap_needed - cap_notvre , 0.0) * seasonality_index[r]
 
-        if np.rint(data['MSAL'][r]) == 5:
+        if storage_allocation == 5:
             # Now estimate the capacity needed due to split responibility
 
             # Wind
@@ -440,13 +454,13 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         # Convert the costs to EURO/ GWh of annual demand in order to be added to the electricity price
         # See Figure 2 of https://doi.org/10.1016/j.apenergy.2016.08.165 (H2, 2 cycles)
         # In EURO 2015 / GWh (convert to USD 2013 / GWh in main routine)
-        if np.rint(data['MSAL'][r]) in [1, 2, 3] and np.sum(data['MEWG'][r]) > 0.0:
-            data['MLSR'][r] = total_output_l * data['MLCC'][r] / np.sum(data['MEWG'][r])
-        elif np.rint(data['MSAL'][r]) in [4, 5] and np.sum(Svar * data['MEWG'][r]) > 0.0:
-            data['MLSR'][r] = total_output_l * data['MLCC'][r] / np.sum(Svar*data['MEWG'][r])
+        if storage_allocation in [1, 2, 3] and regional_generation > 0.0:
+            data['MLSR'][r] = total_output_l * data['MLCC'][r] / regional_generation
+        elif storage_allocation in [4, 5] and vre_generation > 0.0:
+            data['MLSR'][r] = total_output_l * data['MLCC'][r] / vre_generation
 
         # Split responsibilities if MSAL == 5
-        if np.rint(data['MSAL'][r]) in [5]:
+        if storage_allocation in [5]:
 
             ratio_ls[r] = 1.0
             # New split for costs
@@ -465,7 +479,7 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
                 data['MLSP'][r, w_idx] = data['MLSR'][r] * LSw
             data['MLSP'][r, solar_idx] = data['MLSR'][r] * LSs
         # For option 4, all VRE pay the equal amount
-        elif np.rint(data['MSAL'][r]) in [4]:
+        elif storage_allocation in [4]:
             data['MLSP'][r] = 0.0
             for w_idx in wind_indices:
                 data['MLSP'][r, w_idx] = data['MLSR'][r]
@@ -488,8 +502,8 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         # 80% round trip efficiency (0.80 is roundtrip efficiency estimate (https://www.pnnl.gov/sites/default/files/media/file/Final%20-%20ESGC%20Cost%20Performance%20Report%2012-11-2020.pdf, average Li-ion, Vanadium)
         # 26.2% is a very rough estimation of the ratio between battery capacity [share peak demand] and storage output [share annual demand]
         # Source comes from https://doi.org/10.1016/j.eneco.2016.05.012 (SI, 3rd excel file)
-        total_input = rldc_prod[1] * 0.262 * data['MEWG'][r].sum() / data['MSSE'][r]     # Electricity used to charge batteries
-        total_output = rldc_prod[1] * 0.262 * data['MEWG'][r].sum()                            # Electricity delivered back to the grid
+        total_input = rldc_prod[1] * 0.262 * regional_generation / data['MSSE'][r]     # Electricity used to charge batteries
+        total_output = rldc_prod[1] * 0.262 * regional_generation                            # Electricity delivered back to the grid
         # Adjust total_output due to seasonality
         total_output = total_output + max(cap_needed - cap_notvre, 0.0) * (1.0-seasonality_index[r]) # Double conversion (capacity/generation ratio different for long + short)
         data['MSSC'][r] = rldc_prod[1] * e_dem[r] * 0.175e-3 + max(cap_needed - cap_notvre, 0.0) * (1.0 - seasonality_index[r])
@@ -517,14 +531,14 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         # For simplicity a fixed LC is chosen
         # Total costs of electricity discharged to the system per unit of electricity demanded (EURO/GWh):
         # In EURO 2015 / GWh
-        if np.rint(data['MSAL'][r]) in [1, 2, 3] and np.sum(data['MEWG'][r]) > 0.0:
-            data['MSSR'][r] = total_output * data['MSCC'][r] / np.sum(data['MEWG'][r])
-        elif np.rint(data['MSAL'][r]) in [4, 5] and np.sum(Svar * data['MEWG'][r]) > 0.0 :
-            data['MSSR'][r] = total_output * data['MSCC'][r] / np.sum(Svar*data['MEWG'][r])
+        if storage_allocation in [1, 2, 3] and regional_generation > 0.0:
+            data['MSSR'][r] = total_output * data['MSCC'][r] / regional_generation
+        elif storage_allocation in [4, 5] and vre_generation > 0.0:
+            data['MSSR'][r] = total_output * data['MSCC'][r] / vre_generation
 
         # Split responsibilities for short-term storage (where applicable)
         # NEW: Use ratio ((a/b)*((c-b)/(c-a)))^(1/2)
-        if np.rint(data['MSAL'][r]) == 5:
+        if storage_allocation == 5:
 
             ratio_ss[r] = np.sqrt(feqs(rldc_prod_split_wind[1]) / feqs(rldc_prod_split_sol[1]) *
                                    feqs(feqs(rldc_prod[1]) -feqs(rldc_prod_split_sol[1])) /
@@ -540,7 +554,7 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
                 data['MSSP'][r, w_idx] = data['MSSR'][r] * SSw
             data['MSSP'][r, solar_idx] = data['MSSR'][r] * SSs
         # For option 4, all VRE pay the equal amount
-        elif np.rint(data['MSAL'][r]) in [4]:
+        elif storage_allocation in [4]:
             data['MSSP'][r] = 0.0
             for w_idx in wind_indices:
                 data['MSSP'][r, w_idx] = data['MSSR'][r]
@@ -552,7 +566,7 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         #-------------------------------------------------------------
         #-------------- Marginal costs (where applicable) ------------
         #-------------------------------------------------------------
-        if np.rint(data['MSAL'][r]) in [3, 4, 5]:
+        if storage_allocation in [3, 4, 5]:
 
             #-------------------------------------------------------------
             #---------------- Long-term marginal costs -------------------
@@ -566,7 +580,7 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
             # EURO 2015 / additional GWh
 
             # Total VRE generation (with floor to prevent division by zero)
-            vre = max(0.00001, np.sum(Svar * data['MEWG'][r]))
+            vre = max(0.00001, vre_generation)
             # CSP also taken into account for long-term storage needs (omitted if CSP merged into Solar)
             csp_add = data['MEWG'][r, csp_idx] if csp_idx is not None else 0.0
             vre_long = max(0.00001, vre + csp_add)
@@ -591,13 +605,13 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
             #total_input_wind_l = total_output_wind_l/data['MLSE'][r, 0]
             #total_input_solar_l = total_output_solar_l/data['MLSE'][r, 0]
 
-            if np.rint(data['MSAL'][r]) in [3]:
+            if storage_allocation in [3]:
                 marg_cost_sol_ls = total_output_solar_l * data['MLCC'][r] / np.sum(data['MEWG'][r] + vre_ggr_sol[r]) - data['MLSP'][r, solar_idx]
                 marg_cost_wind_ls = total_output_wind_l * data['MLCC'][r] / np.sum(data['MEWG'][r] + vre_ggr_wind[r]) - data['MLSP'][r, wind_indices[0]]
-            elif np.rint(data['MSAL'][r]) in [4]:
+            elif storage_allocation in [4]:
                 marg_cost_sol_ls = total_output_solar_l * data['MLCC'][r] / (vre_long + vre_ggr_sol[r]) - data['MLSP'][r, solar_idx]
                 marg_cost_wind_ls = total_output_wind_l * data['MLCC'][r] / (vre_long + vre_ggr_wind[r]) - data['MLSP'][r, wind_indices[0]]
-            elif np.rint(data['MSAL'][r]) in [5]:
+            elif storage_allocation in [5]:
                 marg_cost_sol_ls = total_output_solar_l * data['MLCC'][r] / (vre_long + vre_ggr_sol[r]) * LSs - data['MLSP'][r, solar_idx]
                 marg_cost_wind_ls = total_output_wind_l * data['MLCC'][r] / (vre_long + vre_ggr_wind[r]) * LSw - data['MLSP'][r, wind_indices[0]]
 
@@ -611,23 +625,23 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
             #-------------------------------------------------------------
 
             # 0.262 is a ratio between storage capacity (in relation to peak demand) and stored electricity discharged (in relation to annual electricity demand)
-            output_sol = rldc_prod_solar[1] * 0.262 * np.sum(data['MEWG'][r])
+            output_sol = rldc_prod_solar[1] * 0.262 * regional_generation
             output_sol = output_sol + max(cap_needed_solar - cap_notvre, 0.0) * (1.0 - seasonality_index[r]) / 0.175e-3 * 0.262    # Add extra output from peak load sufficiency
             #output_sol = output_sol + total_output_solar_l # add short-term storage from capacity needs
             #input_sol = output_sol / data['MSSE'][r, 0]
 
-            output_wind = rldc_prod_wind[1] * 0.262 * np.sum(data['MEWG'][r])
+            output_wind = rldc_prod_wind[1] * 0.262 * regional_generation
             output_wind = output_wind + max(cap_needed_wind - cap_notvre, 0.0) * (1.0 - seasonality_index[r]) / 0.175e-3 * 0.262   # Add extra output from peak load sufficiency
             # output_wind = output_wind + total_output_wind_l # add short-term storage from capacity  needs
             #input_wind = output_wind / data['MSSE'][r, 0]
 
-            if np.rint(data['MSAL'][r]) in [3]:
+            if storage_allocation in [3]:
                 marg_cost_sol_ss = output_sol * data['MSCC'][r] / np.sum(data['MEWG'][r] + vre_ggr_sol[r]) - data['MSSP'][r, solar_idx]
                 marg_cost_wind_ss = output_wind * data['MSCC'][r] / np.sum(data['MEWG'][r] + vre_ggr_wind[r]) - data['MSSP'][r, wind_indices[0]]
-            elif np.rint(data['MSAL'][r]) in [4]:
+            elif storage_allocation in [4]:
                 marg_cost_sol_ss = output_sol * data['MSCC'][r] / (vre + vre_ggr_sol[r]) - data['MSSP'][r, solar_idx]
                 marg_cost_wind_ss = output_wind * data['MSCC'][r] / (vre + vre_ggr_wind[r]) - data['MSSP'][r, wind_indices[0]]
-            elif np.rint(data['MSAL'][r]) in [5]:
+            elif storage_allocation in [5]:
                 marg_cost_sol_ss = output_sol * data['MSCC'][r] / (vre + vre_ggr_sol[r]) * SSs - data['MSSP'][r, solar_idx]
                 marg_cost_wind_ss = output_wind * data['MSCC'][r] / (vre + vre_ggr_wind[r]) * SSw - data['MSSP'][r, wind_indices[0]]
 
