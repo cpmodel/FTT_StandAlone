@@ -183,18 +183,10 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
 
     # Cannibalisation: value factor declines linearly with the generation share
     cannibalisation = bcet[:, :, c2ti['25 Cannibalisation factor']]
-    generation = data['MEWG']
-    total_generation = generation.sum(axis=1, keepdims=True)
-    generation_share = np.divide(generation, total_generation,
-                                 out=np.zeros_like(generation),
-                                 where=total_generation > 0)
     value_factor = np.where(cannibalisation != 0,
-                            np.maximum(0.5, value_factor * (1 + generation_share * cannibalisation)),
+                            np.maximum(0.5, value_factor * (1 + data['MEWG share'] * cannibalisation)),
                             value_factor)
     value_factor = np.where(value_factor < 0.01, 1.0, value_factor)
-    value_factor = np.where(cannibalisation != 0,
-                            np.maximum(0.5, value_factor * (1 + gen_share * cannibalisation)),
-                            value_factor)
     if gamma_mode == 'additive':
         lcoe_mu_gamma = (lcoe_mu_all_policies + gamma) / value_factor
     else:
