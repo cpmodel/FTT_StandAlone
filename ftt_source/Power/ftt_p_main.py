@@ -79,10 +79,9 @@ from ftt_source.sector_coupling.battery_lbd import power_battery_additions_dt
 
 
 def historical_capacity(data):
-    """Observed end-of-year capacity (MEWK input), or MEWG/MEWL where it is missing or there is no generation."""
+    """Observed end-of-year capacity, or MEWG/MEWL where capacity is missing."""
     estimate = divide(data['MEWG'], data['MEWL']) / 8766
-    has_data = (data['MEWK'] > 0.0) & (data['MEWG'] > 0.0) & (data['MEWL'] > 0.0)
-    return np.where(has_data, data['MEWK'], estimate)
+    return np.where(data['MEWK'] > 0.0, data['MEWK'], estimate)
 
 
 # %% main function
@@ -361,7 +360,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         no_it = int(data['noit'])
         dt = 1 / float(no_it)
         annual_generation = np.zeros_like(data['MEWG'])
-        annual_extra_generation = np.zeros_like(data['MADG'])
+        annual_demand = data['MEWDX'][:, elec_idx]
+        step_change = (annual_demand - time_lag['MEWDX'][:, elec_idx]) / no_it
 
         
         # =====================================================================
@@ -372,8 +372,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         for t in range(1, no_it + 1):
             
 
-            # Given that we know the demand at the end of the year, we can alternatively cheat for additional accuracy
-            MEWDt = time_lag['MEWDX'][:, elec_idx] + (data['MEWDX'][:, elec_idx] - time_lag['MEWDX'][:, elec_idx]) * t/no_it
+            # Centre the demand trend so its substep average equals annual demand.
+            MEWDt = annual_demand + step_change * (t - (no_it + 1) / 2)
             
             MEWDt += data_dt['MADG'] * 0.0036
             e_demand = MEWDt * 1000/3.6
@@ -511,7 +511,6 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             # Keep capacity at the substep endpoint; accumulate generation over the year.
             data['MEWK'] = divide(data['MEWG'], data['MEWL']) / 8766
             annual_generation += data['MEWG'] * dt
-            annual_extra_generation += data['MADG'] * dt
             
             
             # Update investment (MEWI: up to timestep t, mewi_t is in timestep t)
@@ -617,9 +616,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             for var in vars_to_copy:
                 data_dt[var] = np.copy(data[var])
         
-        # Preserve annual demand, rather than its interpolated within-year average.
-        annual_supply = data['MEWDX'][:, elec_idx] * 1000 / 3.6 + annual_extra_generation
-        data['MEWG'] = annual_generation * divide(annual_supply, annual_generation.sum(axis=1))[:, None]
+        data['MEWG'] = annual_generation
         data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
         data['MEWE'] = data['MEWG'] * data['BCET'][:, :, c2ti['15 Emissions (tCO2/GWh)']] / 1e6
 
