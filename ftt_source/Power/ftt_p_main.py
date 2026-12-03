@@ -490,9 +490,6 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
                 dt,
             )
 
-            
-            # TODO: review, compute cost of early scrapping
-            mesc_vec, melf_vec = early_scrapping_costs(data, data_dt, c2ti)
             # =============================================================
             # Learning-by-doing
             # =============================================================
