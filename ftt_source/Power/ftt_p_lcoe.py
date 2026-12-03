@@ -124,18 +124,13 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     stor_cost = np.where(stor_mask, storage_sum, 0)
     stor_sd = 0.2 * stor_cost  # Assume standard deviation of 20%
 
-    # Battery-only storage cost (short-term only)
-    battery_cost = np.where(stor_mask, data['MSSP'] / 1000, 0)
-
     # Marginal storage cost
     marg_mask = (msal_rounded >= 3)[:, None]
     marg_stor_cost = np.where(marg_mask, marg_storage_sum, 0)
 
     # Annual costs per kW installed, in $/kW/year
     annual_mu = (fuel + om + stor_cost) * service_mu
-    annual_battery_only = (fuel + om + battery_cost) * service_mu
     annual_policy_mu = (carbon + fuel_tax + marg_stor_cost) * service_mu
-    annual_carbon_mu = carbon * service_mu
     annual_sd_mu = np.sqrt(fuel_sd**2 + om_sd**2 + carbon_sd**2 + stor_sd**2) * service_mu
 
     annual_av = (fuel + om + stor_cost) * service_av
@@ -155,8 +150,6 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     lcoe_bare, lcoe_policy, _, _ = levelised_cost(
         annual_mu, annual_policy_mu, investment_policy, service_mu)
     lcoe_mu_all_policies = lcoe_policy - data['MEFI']
-    _, lcoeco2, _, _ = levelised_cost(annual_mu, annual_carbon_mu, 0.0, service_mu)
-    lcoe_battery_only, _, _, _ = levelised_cost(annual_battery_only, 0.0, 0.0, service_mu)
     _, _, _, lcoe_sd = levelised_cost(annual_mu, 0.0, 0.0, service_mu, annual_sd_mu)
 
     # Levelised cost of operation: constant over the lifetime, so no discounting needed
@@ -194,13 +187,10 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
 
     # Pass to variables that are stored outside.
     data['MEWC'] = lcoe_bare       # The real bare LCOE without taxes
-    data['MECW'] = lcoeco2         # The real bare LCOE with CO2 costs
     data['MECC'] = lcoe_all_but_co2  # LCOE with policy, without CO2 (matches cascading)
     data['METC'] = lcoe_mu_gamma   # As seen by consumer (generalised cost with value factor)
 
     data['MTCD'] = np.where(cannibalisation != 0, dlcoe / value_factor, dlcoe)
-    data['MECW battery only'] = lcoe_battery_only  # LCOE with only short-term storage
-
     # Additional LCOE variants for MEWP electricity pricing
     data['MECC only CO2'] = lcoe_only_co2   # Bare LCOE + CO2 costs only (for old capacity pricing)
     data['MECC incl CO2'] = lcoe_incl_co2   # LCOE with subsidies + CO2 (for new capacity pricing)
