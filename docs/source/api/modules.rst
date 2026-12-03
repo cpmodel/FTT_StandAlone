@@ -22,7 +22,6 @@ API Documentation
    Power.fft_p_regulatory_policies
    Power.ftt_p_costc
    Power.ftt_p_dspch
-   Power.ftt_p_early_scrapping_costs
    Power.ftt_p_lcoe
    Power.ftt_p_main
    Power.ftt_p_rldc
@@ -60,7 +59,6 @@ API Documentation
    ftt_ois_main
    ftt_p_costc
    ftt_p_dspch
-   ftt_p_early_scrapping_costs
    ftt_p_lcoe
    ftt_p_main
    ftt_p_rldc
