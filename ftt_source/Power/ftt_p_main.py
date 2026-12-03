@@ -64,7 +64,6 @@ from ftt_source.support.divide import divide
 from ftt_source.support.check_market_shares import check_market_shares
 from ftt_source.support.get_vars_to_copy import get_domain_vars_to_copy
 from ftt_source.Power.ftt_p_rldc import rldc
-from ftt_source.Power.ftt_p_early_scrapping_costs import early_scrapping_costs
 from ftt_source.Power.ftt_p_dspch import dspch, calculate_load_factors_from_dispatch
 from ftt_source.Power.ftt_p_lcoe import get_lcoe, set_carbon_tax
 from ftt_source.Power.ftt_p_fuel_price import get_marginal_fuel_prices_mewp
@@ -229,10 +228,6 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         data['MEWK'] = divide(data['MEWG'], data['MEWL']) / 8766
         # Safe divide to avoid inf when capacity sum is zero
         data['MEWS'] = np.divide(data['MEWK'], data['MEWK'].sum(axis=1, keepdims=True))
-
-        # Compute early scrapping costs
-        # TODO: check it makes sense. It does not seem to be used elsewhere
-        early_scrapping_costs(data, time_lag, c2ti)
 
         data["MEWI"] = get_sales_yearly(
             data["MEWK"],
@@ -495,9 +490,6 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
                 dt,
             )
 
-            
-            # TODO: review, compute cost of early scrapping
-            mesc_vec, melf_vec = early_scrapping_costs(data, data_dt, c2ti)
             # =============================================================
             # Learning-by-doing
             # =============================================================
