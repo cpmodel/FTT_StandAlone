@@ -14,12 +14,8 @@ import numpy as np
 
 def get_vre_shares(data, r, solar_tech_idx, wind_tech_indices):
     """Compute share of solar PV and share of onshore + offshore wind."""
-    total_gen = np.sum(data["MEWG"][r])
-    if total_gen == 0:
-        return 0.0, 0.0
-
-    solar_share = data["MEWG"][r, solar_tech_idx] / total_gen
-    wind_share = np.sum(data["MEWG"][r, wind_tech_indices]) / total_gen
+    solar_share = data["MEWG share"][r, solar_tech_idx]
+    wind_share = np.sum(data["MEWG share"][r, wind_tech_indices])
 
     return solar_share, wind_share
 

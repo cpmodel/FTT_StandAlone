@@ -142,6 +142,9 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
     Sstorage = data['BCET'][:, :, c2ti['21 Storage']]
     # Must-run plants run at their observed availability and are not derated. Storage is not dispatched
     Smustrun = np.maximum(data['BCET'][:, :, c2ti['24 Must run']], Sstorage)
+
+    if year <= histend['MEWG']:
+        data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
   
 
     # %% First initialise if necessary
@@ -435,6 +438,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             data['MEWS'] = mews
             data['MEWL'] = mewl_dt
             data['MEWG'] = mewg
+            data['MEWG share'] = divide(mewg, mewg.sum(axis=1, keepdims=True))
             data['MEWK'] = mewk
 
             # Raise error if there are negative values 
@@ -502,6 +506,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
 
             data['MEWG'] = divide(data['MEWS'] * data['MEWL'] * updated_e_sup[:, None],
                                   denominator[:, None])
+            data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
 
             # Keep capacity at the substep endpoint; accumulate generation over the year.
             data['MEWK'] = divide(data['MEWG'], data['MEWL']) / 8766
@@ -615,6 +620,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         # Preserve annual demand, rather than its interpolated within-year average.
         annual_supply = data['MEWDX'][:, elec_idx] * 1000 / 3.6 + annual_extra_generation
         data['MEWG'] = annual_generation * divide(annual_supply, annual_generation.sum(axis=1))[:, None]
+        data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
         data['MEWE'] = data['MEWG'] * data['BCET'][:, :, c2ti['15 Emissions (tCO2/GWh)']] / 1e6
 
         if not mset_coupling:

@@ -42,12 +42,8 @@ def get_gen_share(data, r, solar_tech_idx, wind_tech_indices):
     tuple
         (solar_share, wind_share) as fractions of total generation
     """
-    total_gen = np.sum(data["MEWG"][r])
-    if total_gen <= 0:
-        return 0.0, 0.0
-
-    solar_share = float(np.sum(data["MEWG"][r, solar_tech_idx])) / total_gen
-    wind_share = float(np.sum(data["MEWG"][r, wind_tech_indices])) / total_gen
+    solar_share = data["MEWG share"][r, solar_tech_idx]
+    wind_share = np.sum(data["MEWG share"][r, wind_tech_indices])
 
     return solar_share, wind_share
 
@@ -309,7 +305,7 @@ def get_marginal_fuel_prices_mewp(data, titles, Svar, wind_solar_indices, fuel_p
             non_vre_price = 0.0
 
             # VRE weight increases above 40% penetration
-            share_VRE = np.sum(data["MEWG"][r] * Svar[r]) / max(np.sum(data["MEWG"][r]), 1e-10)
+            share_VRE = np.sum(data["MEWG share"][r] * Svar[r])
             if share_VRE > 0.40:
                 vre_weight = (1.0 / 0.6) * share_VRE - 2.0 / 3.0
 
