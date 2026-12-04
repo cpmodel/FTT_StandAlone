@@ -517,9 +517,9 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         total_input = total_output / data['MSSE'][r]
 
 
-        # Storage cost are overwritten here:
+        # Update storage costs once for all regions.
         # TODO: this is hardcoded as 2022
-        if year >= 2022:
+        if year >= 2022 and r == 0:
             data['MLSC_histend'] = time_lag['MLSC_histend'].copy()
 
             # Apply learning rate to levelised cost of storage (MSCC and MLCC)
