@@ -134,6 +134,7 @@ def get_marginal_fuel_prices_mewp(data, titles, Svar, wind_solar_indices, fuel_p
         - MEWI: New investment
         - MEWL: Load factors
         - MEWG: Generation
+        - MEWG share: Generation shares
         - MECC incl CO2: LCOE with all policies
         - MECC only CO2: LCOE with CO2 only
         - MERC: Fuel prices
@@ -222,15 +223,8 @@ def get_marginal_fuel_prices_mewp(data, titles, Svar, wind_solar_indices, fuel_p
             weight_new * weighted_lcoe_new + weight_old * weighted_lcoe_old
         )[weighted_regions]
 
-        total_generation = np.sum(data["MEWG"], axis=1)
-        solar_share = np.divide(
-            data["MEWG"][:, solar_tech_idx], total_generation,
-            out=np.zeros_like(total_generation), where=total_generation > 0,
-        )
-        wind_share = np.divide(
-            np.sum(data["MEWG"][:, wind_tech_indices], axis=1), total_generation,
-            out=np.zeros_like(total_generation), where=total_generation > 0,
-        )
+        solar_share = data["MEWG share"][:, solar_tech_idx]
+        wind_share = np.sum(data["MEWG share"][:, wind_tech_indices], axis=1)
         data["MEWP"][weighted_regions, electricity_fuel_idx] += add_balancing_costs(solar_share, wind_share)[weighted_regions]
         data["MEWP"][weighted_regions, electricity_fuel_idx] += add_grid_integration_costs(solar_share, wind_share)[weighted_regions]
 
