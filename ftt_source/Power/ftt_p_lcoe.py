@@ -147,10 +147,9 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
             lifetimes=lt, leadtimes=bt, r=dr)
 
     # Marginal unit costs (for investor decisions)
-    lcoe_bare, lcoe_policy, _, _ = levelised_cost(
-        annual_mu, annual_policy_mu, investment_policy, service_mu)
+    lcoe_bare, lcoe_policy, _, lcoe_sd = levelised_cost(
+        annual_mu, annual_policy_mu, investment_policy, service_mu, annual_sd_mu)
     lcoe_mu_all_policies = lcoe_policy - data['MEFI']
-    _, _, _, lcoe_sd = levelised_cost(annual_mu, 0.0, 0.0, service_mu, annual_sd_mu)
 
     # Levelised cost of operation: constant over the lifetime, so no discounting needed
     lcoo = fuel + om + stor_cost + marg_stor_cost
