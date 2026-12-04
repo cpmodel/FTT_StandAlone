@@ -337,6 +337,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
 
         # First, fill the time loop variables with the their lagged equivalents
         vars_to_copy = get_domain_vars_to_copy(time_lag, domain, 'FTT-P')
+        vars_to_copy.remove('MCSC')  # Cost curves use data['MCSC'], not the substep lag.
         for var in vars_to_copy:
             data_dt[var] = np.copy(time_lag[var])
 
