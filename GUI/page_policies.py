@@ -2,6 +2,7 @@ from nicegui import ui
 
 from ftt_source import service
 from ftt_source.policy import LEVERS, describe_policy, make_policy
+from ftt_source.policy.preview import policy_warnings, preview_policy
 
 from .shared import shared_layout
 from .state import state
@@ -60,13 +61,59 @@ def render_policies_page():
                 lever_sel.on_value_change(lambda _: on_lever_change())
                 on_lever_change()
 
-                def add_policy():
+                def current_policy():
+                    return make_policy(lever_sel.value, country_sel.value, start.value, end.value, value.value,
+                                       mode.value, phase.value, tech_sel.value)
+
+                @ui.refreshable
+                def existing_panel():
                     try:
-                        policy = make_policy(lever_sel.value, country_sel.value, start.value, end.value, value.value,
-                                             mode.value, phase.value, tech_sel.value)
+                        policy = current_policy()
+                        table = preview_policy(policy)
+                        warnings = policy_warnings(policy)
+                    except (ValueError, KeyError, FileNotFoundError):
+                        return    # incomplete form: nothing to compare yet
+                    year = table.attrs.get('year')
+                    when = f' in {year}' if year else ''
+                    ui.label(f'Baseline (S0) against this policy{when}').classes('text-sm font-medium mt-3')
+                    rows = [{'country': r.country.split(' ', 1)[1], 's0': f'{r.s0:,.4g}', 'new': f'{r.with_policy:,.4g}'}
+                            for r in table.itertuples()]
+                    cols = [{'name': 'country', 'label': 'Country', 'field': 'country', 'align': 'left'},
+                            {'name': 's0', 'label': 'In S0', 'field': 's0', 'align': 'right'},
+                            {'name': 'new', 'label': 'With policy', 'field': 'new', 'align': 'right'}]
+                    ui.table(columns=cols, rows=rows, row_key='country', pagination=6).props('dense flat').classes('w-full')
+                    for w in warnings:
+                        ui.label(w).classes('text-sm text-orange-600')
+                existing_panel()
+                for control in (lever_sel, country_sel, tech_sel, start, end, value, mode, phase):
+                    control.on_value_change(lambda _: existing_panel.refresh())
+
+                async def add_policy():
+                    try:
+                        policy = current_policy()
                     except ValueError as err:
                         ui.notify(str(err), type='negative')
                         return
+                    warnings = policy_warnings(policy)
+                    if warnings:
+                        with ui.dialog() as dialog, ui.card().classes('w-[34rem]'):
+                            ui.label('This policy changes values that S0 already has').classes('text-h6')
+                            for w in warnings[:8]:
+                                ui.label(w).classes('text-sm')
+                            if len(warnings) > 8:
+                                ui.label(f'... and {len(warnings) - 8} more').classes('text-sm')
+                            with ui.row().classes('gap-2 mt-2'):
+                                ui.button('Add as it is', on_click=lambda: dialog.submit('keep')).props('flat')
+                                if policy.get('mode') == 'set' and LEVERS[policy['lever']].kind != 'mandate':
+                                    ui.button('Switch to "Add to existing"', on_click=lambda: dialog.submit('add')
+                                              ).props('color=primary')
+                                ui.button('Cancel', on_click=lambda: dialog.submit('cancel')).props('flat color=red')
+                        choice = await dialog
+                        if choice in (None, 'cancel'):
+                            return
+                        if choice == 'add':
+                            policy['mode'] = 'add'
+                            mode.set_value('add')
                     state.policies.append(policy)
                     package_list.refresh()
 
@@ -87,7 +134,10 @@ def render_policies_page():
                         ui.label('No policies yet. Add one on the left.').classes('text-sm text-gray-500')
                     for i, policy in enumerate(state.policies):
                         with ui.row().classes('items-center w-full no-wrap justify-between'):
-                            ui.label(describe_policy(policy)).classes('text-sm')
+                            with ui.column().classes('gap-0'):
+                                ui.label(describe_policy(policy)).classes('text-sm')
+                                for w in policy_warnings(policy)[:3]:
+                                    ui.label(w).classes('text-xs text-orange-600')
                             ui.button(icon='delete', on_click=lambda _, i=i: (state.policies.pop(i), package_list.refresh())
                                       ).props('flat dense round color=red')
                 package_list()

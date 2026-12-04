@@ -1,0 +1,17 @@
+Initializing model run...
+Models: FTT-P, FTT-Tr
+Scenarios: S0, lever_all, lever_carbon, lever_fueltax, lever_mandate, lever_subsidy
+End year: 2050
+----------------------------------------
+Loading model inputs...
+Running model...
+Running scenario S0
+Running scenario lever_all
+Running scenario lever_carbon
+Running scenario lever_fueltax
+Running scenario lever_mandate
+Running scenario lever_subsidy
+Total elapsed time is 863.24 seconds
+Results saved to Output/test233.pickle
+----------------------------------------
+SUCCESS: Results written to pickle.

@@ -4,7 +4,7 @@ from pathlib import Path
 
 def _load_gui_settings():
     """Load display settings from GUI/gui_settings.csv, returning a dict with defaults."""
-    defaults = {'dark_mode': False, 'plot_start_year': 2010, 'plot_end_year': 2050}
+    defaults = {'dark_mode': False, 'plot_start_year': 2025, 'plot_end_year': 2050}
     settings_path = Path('GUI/gui_settings.csv')
     if not settings_path.exists():
         return defaults
@@ -33,6 +33,10 @@ class GUIState:
 
     def __init__(self):
         self.is_running = False
+        # Last run (kept here so it survives page changes)
+        self.run_log = []
+        self.run_progress = 0.0
+        self.stop_event = None
         _settings = _load_gui_settings()
         self.dark_mode = _settings['dark_mode']
         self.plot_start_year = _settings['plot_start_year']

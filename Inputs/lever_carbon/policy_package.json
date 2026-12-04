@@ -1,0 +1,33 @@
+{
+  "package": {
+    "name": "lever_carbon",
+    "base": "S0",
+    "description": "lever_carbon",
+    "policies": [
+      {
+        "lever": "carbon_price",
+        "countries": [
+          "Poland",
+          "India",
+          "Indonesia",
+          "Vietnam",
+          "Philippines",
+          "Thailand"
+        ],
+        "start": 2026,
+        "end": 2050,
+        "value": 100,
+        "mode": "add",
+        "phase_in": 5
+      }
+    ]
+  },
+  "files_written": [
+    {
+      "lever": "carbon_price",
+      "file": "FTT-P/CO2taxP.csv",
+      "countries": 6,
+      "rows": 6
+    }
+  ]
+}

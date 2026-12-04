@@ -1,16 +1,18 @@
 diff --git a/GUI/shared.py b/GUI/shared.py
-index 02cea9b..10c815c 100644
+index 02cea9b..1e72e0d 100644
 --- a/GUI/shared.py
 +++ b/GUI/shared.py
-@@ -39,6 +39,8 @@ def shared_layout():
+@@ -39,7 +39,10 @@ def shared_layout():
              # If adding a new page, the button name, route, and icon 
              # (if desired) should be added here
              for label, path, icon in [
 +                ('Scope', '/scope', 'public'),
 +                ('Policies', '/policies', 'tune'),
                  ('Run', '/', 'play_circle'),
++                ('Impact', '/impact', 'compare_arrows'),
                  ('Results', '/results', 'insights'),
                  ('Figures', '/figures', 'bar_chart'),
+                 ('Settings', '/settings', 'settings')
 diff --git a/GUI/state.py b/GUI/state.py
 index 08162ef..9e93f38 100644
 --- a/GUI/state.py
@@ -46,19 +48,20 @@ index 37a7579..ff5e724 100644
      mwka = set_MWKA(mwka, rich_region_indices, n_years=11)
      mwka = set_MWKA(mwka, other_regions, n_years=21)
 diff --git a/run_frontend.py b/run_frontend.py
-index c112f80..bef6ce3 100644
+index c112f80..120c804 100644
 --- a/run_frontend.py
 +++ b/run_frontend.py
-@@ -48,6 +48,8 @@ if _is_interactive():
+@@ -48,6 +48,9 @@ if _is_interactive():
  from nicegui import ui
  
  from GUI.page_run import render_run_page
 +from GUI.page_scope import render_scope_page
 +from GUI.page_policies import render_policies_page
++from GUI.page_impact import render_impact_page
  from GUI.page_results import render_results_page
  from GUI.page_figures import render_figures_page
  from GUI.page_settings import render_settings_page
-@@ -57,6 +59,14 @@ from GUI.page_settings import render_settings_page
+@@ -57,6 +60,18 @@ from GUI.page_settings import render_settings_page
  def run_page():
      render_run_page()
  
@@ -69,6 +72,10 @@ index c112f80..bef6ce3 100644
 +@ui.page('/policies', title='Policies | FTT')
 +def policies_page():
 +    render_policies_page()
++
++@ui.page('/impact', title='Policy impact | FTT')
++def impact_page():
++    render_impact_page()
 +
  @ui.page('/results', title='Results | FTT')
  def results_page():

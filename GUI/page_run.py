@@ -10,6 +10,39 @@ from .state import state
 
 from ftt_source.support.data_loading import get_valid_ftt_models
 
+# Queues and log live at module level so a run keeps reporting when the user changes page and comes back.
+_progress_queue = Queue()
+_log_queue = Queue()
+LOG_FILE = Path('Output') / 'last_run.log'
+
+
+def _log(message):
+    """Add a line to the last-run log (memory and file)."""
+    state.run_log.append(str(message))
+    try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG_FILE, 'a', encoding='utf-8') as f:
+            f.write(str(message) + '\n')
+    except OSError:
+        pass
+
+
+def _reset_log():
+    state.run_log.clear()
+    state.run_progress = 0.0
+    try:
+        LOG_FILE.unlink()
+    except OSError:
+        pass
+
+
+def _drain():
+    while not _log_queue.empty():
+        _log(_log_queue.get())
+    while not _progress_queue.empty():
+        current, total = _progress_queue.get()
+        state.run_progress = current / total if total > 0 else 0.0
+
 def render_run_page():
     # Add shared layout (header, footer, etc.)
     shared_layout()
@@ -53,14 +86,24 @@ def render_run_page():
 
                 progress_bar = ui.linear_progress(value=0, show_value=False).classes('w-full h-5 mb-4').props('track-color=gray-600')
 
-                log_console = ui.log(max_lines=50).classes('w-full h-64 bg-slate-900 text-green-400 text-xs font-mono p-2 rounded')
+                log_console = ui.log(max_lines=2000).classes('w-full h-64 bg-slate-900 text-green-400 text-xs font-mono p-2 rounded')
 
     # --- Run Logic ---
     # Create queues for progress and log updates from backend thread
-    progress_queue = Queue()
-    log_queue = Queue()
-    update_timer = None
-    stop_event = None
+    progress_queue = _progress_queue
+    log_queue = _log_queue
+    shown = {'n': 0}
+
+    # Show the last run again when the page is opened (also after the app was restarted)
+    if not state.run_log and LOG_FILE.exists():
+        try:
+            state.run_log.extend(LOG_FILE.read_text(encoding='utf-8').splitlines())
+        except OSError:
+            pass
+    for line in state.run_log:
+        log_console.push(line)
+    shown['n'] = len(state.run_log)
+    progress_bar.set_value(state.run_progress)
 
     def set_inputs_enabled(enabled):
         inputs = [model_select, scenario_select, horizon, output_name]
@@ -68,40 +111,40 @@ def render_run_page():
             input_element.enable() if enabled else input_element.disable()
 
     def request_stop():
-        if stop_event and state.is_running:
-            stop_event.set()
+        if state.stop_event and state.is_running:
+            state.stop_event.set()
             stop_btn.disable()
             # Route through log_queue (not a direct push) so it stays in order with backend messages
             log_queue.put("Stopping run...")
     
     async def update_from_queues():
         """Pull updates from queues and update UI"""
-        # Process progress updates
-        while not progress_queue.empty():
-            current, total = progress_queue.get()
-            progress_value = current / total if total > 0 else 0
-            progress_bar.set_value(progress_value)
-            progress_bar.props('instant-feedback')
-        
-        # Process log updates
-        while not log_queue.empty():
-            message = log_queue.get()
-            log_console.push(message)
+        _drain()
+        progress_bar.set_value(state.run_progress)
+        progress_bar.props('instant-feedback')
+        for line in state.run_log[shown['n']:]:
+            log_console.push(line)
+        shown['n'] = len(state.run_log)
     
+    # One timer per page view keeps the log and progress bar in step with the running model
+    ui.timer(0.2, update_from_queues)
+    if state.is_running:
+        run_btn.disable()
+        stop_btn.enable()
+        set_inputs_enabled(False)
+
     async def start_run():
-        nonlocal update_timer, stop_event
-        
         # Prepare cancellation state before making the Stop button clickable
         run_btn.disable()
         state.is_running = True
-        stop_event = Event()
+        state.stop_event = Event()
+        stop_event = state.stop_event
         set_inputs_enabled(False)
         stop_btn.enable()
         progress_bar.set_value(0)
         log_console.clear()
-        
-        # Start periodic timer to check queues
-        update_timer = ui.timer(0.1, update_from_queues)
+        _reset_log()
+        shown['n'] = 0
         
         try:
             # Capture values
@@ -111,43 +154,43 @@ def render_run_page():
             output_value = output_name.value
 
             # Execute model (IO bound thread)
-            log_console.push("Initializing model run...")
-            log_console.push(f"Models: {', '.join(models_value)}")
-            log_console.push(f"Scenarios: {', '.join(scenarios_value)}")
-            log_console.push(f"End year: {end_year_value}")
-            log_console.push("-" * 40)
+            _log("Initializing model run...")
+            _log(f"Models: {', '.join(models_value)}")
+            _log(f"Scenarios: {', '.join(scenarios_value)}")
+            _log(f"End year: {end_year_value}")
+            _log("-" * 40)
             
             await run.io_bound(execute_model, models_value, end_year_value,
                                 scenarios_value, output_value, progress_queue, log_queue, stop_event)
             
             await update_from_queues()
             progress_bar.set_value(1.0)
-            log_console.push("-" * 40)
-            log_console.push("SUCCESS: Results written to pickle.")
+            _log("-" * 40)
+            _log("SUCCESS: Results written to pickle.")
             ui.notify('Run Complete', type='positive')
             
         except Exception as e:
             from ftt_source.model_class import RunCancelledError
 
             await update_from_queues()  # flush any pending log messages first
-            log_console.push("-" * 40)
+            _log("-" * 40)
             if isinstance(e, RunCancelledError):
-                log_console.push("Run cancelled by user.")
+                _log("Run cancelled by user.")
                 ui.notify('Run cancelled', type='warning')
             else:
-                log_console.push(f"CRITICAL ERROR: {str(e)}")
+                _log(f"CRITICAL ERROR: {str(e)}")
                 ui.notify('Error', type='negative')
         finally:
-            # Stop the update timer
-            if update_timer:
-                update_timer.cancel()
-            # Final update to clear queues
-            await update_from_queues()
-            run_btn.enable()
-            stop_btn.disable()
-            set_inputs_enabled(True)
+            _drain()
             state.is_running = False
-            stop_event = None
+            state.stop_event = None
+            try:
+                await update_from_queues()
+                run_btn.enable()
+                stop_btn.disable()
+                set_inputs_enabled(True)
+            except RuntimeError:
+                pass   # the page was left during the run; the log is kept in state.run_log
 
 def execute_model(models, end_year, scenarios, output_name, progress_queue, log_queue, stop_event):
     """

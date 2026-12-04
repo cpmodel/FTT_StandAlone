@@ -42,6 +42,7 @@ def shared_layout():
                 ('Scope', '/scope', 'public'),
                 ('Policies', '/policies', 'tune'),
                 ('Run', '/', 'play_circle'),
+                ('Impact', '/impact', 'compare_arrows'),
                 ('Results', '/results', 'insights'),
                 ('Figures', '/figures', 'bar_chart'),
                 ('Settings', '/settings', 'settings')

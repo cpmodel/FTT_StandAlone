@@ -70,4 +70,13 @@ def get_classifications():
     titles = titles_functions.load_titles()
     return {"countries": [str(x) for x in titles["RTI"]],
             "power_technologies": [str(x) for x in titles["T2TI"]],
-            "vehicle_types": [str(x) for x in titles["VTTI"]]}
+            "vehicle_types": [str(x) for x in titles["VTTI"]],
+            "carriers": [str(x) for x in titles["JTI"]]}
+
+
+def list_result_files(output_dir="Output"):
+    """Result pickles in the output folder, newest first."""
+    folder = Path(output_dir)
+    if not folder.exists():
+        return []
+    return [f.name for f in sorted(folder.glob("*.pickle"), key=lambda f: f.stat().st_mtime, reverse=True)]

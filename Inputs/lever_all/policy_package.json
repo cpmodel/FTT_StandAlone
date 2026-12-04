@@ -1,0 +1,89 @@
+{
+  "package": {
+    "name": "lever_all",
+    "base": "S0",
+    "description": "lever_all",
+    "policies": [
+      {
+        "lever": "carbon_price",
+        "countries": [
+          "Poland",
+          "India",
+          "Indonesia",
+          "Vietnam",
+          "Philippines",
+          "Thailand"
+        ],
+        "start": 2026,
+        "end": 2050,
+        "value": 100,
+        "mode": "add",
+        "phase_in": 5
+      },
+      {
+        "lever": "tech_subsidy",
+        "countries": [
+          "Brazil",
+          "Vietnam"
+        ],
+        "technologies": [
+          "Solar PV"
+        ],
+        "start": 2026,
+        "end": 2050,
+        "value": -0.3,
+        "mode": "set",
+        "phase_in": 0
+      },
+      {
+        "lever": "ev_mandate",
+        "countries": [
+          "India",
+          "Vietnam",
+          "Thailand"
+        ],
+        "start": 2028,
+        "end": 2035,
+        "value": 0.6
+      },
+      {
+        "lever": "fuel_tax",
+        "countries": [
+          "Brazil",
+          "Philippines"
+        ],
+        "start": 2026,
+        "end": 2050,
+        "value": 0.01,
+        "mode": "add",
+        "phase_in": 5
+      }
+    ]
+  },
+  "files_written": [
+    {
+      "lever": "carbon_price",
+      "file": "FTT-P/CO2taxP.csv",
+      "countries": 6,
+      "rows": 6
+    },
+    {
+      "lever": "tech_subsidy",
+      "file": "FTT-P/MEWT.csv",
+      "countries": 2,
+      "rows": 2
+    },
+    {
+      "lever": "ev_mandate",
+      "file": "FTT-Tr/EV mandate.csv",
+      "countries": 3,
+      "rows": 3
+    },
+    {
+      "lever": "fuel_tax",
+      "file": "FTT-Tr/RTFT.csv",
+      "countries": 2,
+      "rows": 2
+    }
+  ]
+}

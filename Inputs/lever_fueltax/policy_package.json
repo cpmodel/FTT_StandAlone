@@ -1,0 +1,29 @@
+{
+  "package": {
+    "name": "lever_fueltax",
+    "base": "S0",
+    "description": "lever_fueltax",
+    "policies": [
+      {
+        "lever": "fuel_tax",
+        "countries": [
+          "Brazil",
+          "Philippines"
+        ],
+        "start": 2026,
+        "end": 2050,
+        "value": 0.01,
+        "mode": "add",
+        "phase_in": 5
+      }
+    ]
+  },
+  "files_written": [
+    {
+      "lever": "fuel_tax",
+      "file": "FTT-Tr/RTFT.csv",
+      "countries": 2,
+      "rows": 2
+    }
+  ]
+}

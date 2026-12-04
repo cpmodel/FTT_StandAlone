@@ -17,36 +17,49 @@ Functions:
 import numpy as np
 
 
+# def get_mandate_share(year, mandate_start_year, mandate_end_year, max_mandate):
+#     """
+#     Calculate the mandate share based on the year.
+
+#     Linear increase from 0 to 1 between start and end years.
+#     Returns array of 0s before start year and after end year.
+
+#     Parameters
+#     ----------
+#     year : int
+#         Current simulation year
+#     mandate_start_year : int
+#         Year when mandate begins (e.g., 2025)
+#     mandate_end_year : int
+#         Year when mandate reaches 100% (e.g., 2036)
+#     max_mandate
+#         The mandate at the last year (usually 1, but lower for kick-start)
+
+#     Returns
+#     -------
+#     float
+#         Mandate share between 0.0 and 1.0
+#     """
+#     if (year < mandate_start_year).all():
+#         return np.zeros(mandate_start_year.shape[0])
+#     elif (year >= mandate_end_year).all():
+#         return np.zeros(mandate_start_year.shape[0])
+#     else:
+#         return (year + 1 - mandate_start_year) / (mandate_end_year - mandate_start_year) * max_mandate
+
 def get_mandate_share(year, mandate_start_year, mandate_end_year, max_mandate):
     """
-    Calculate the mandate share based on the year.
-
-    Linear increase from 0 to 1 between start and end years.
-    Returns array of 0s before start year and after end year.
-
-    Parameters
-    ----------
-    year : int
-        Current simulation year
-    mandate_start_year : int
-        Year when mandate begins (e.g., 2025)
-    mandate_end_year : int
-        Year when mandate reaches 100% (e.g., 2036)
-    max_mandate
-        The mandate at the last year (usually 1, but lower for kick-start)
-
-    Returns
-    -------
-    float
-        Mandate share between 0.0 and 1.0
+    Mandate share per region: linear from start to end year, zero outside
+    that window and for regions without a mandate.
     """
-    if (year < mandate_start_year).all():
-        return np.zeros(mandate_start_year.shape[0])
-    elif (year >= mandate_end_year).all():
-        return np.zeros(mandate_start_year.shape[0])
-    else:
-        return (year + 1 - mandate_start_year) / (mandate_end_year - mandate_start_year) * max_mandate
+    start = np.asarray(mandate_start_year, dtype=float)
+    end = np.asarray(mandate_end_year, dtype=float)
+    max_mandate = np.asarray(max_mandate, dtype=float)
 
+    active = (year >= start) & (year < end) & (end > start) & (max_mandate != 0)
+    span = np.where(active, end - start, 1.0)
+    share = (year + 1 - start) / span * max_mandate
+    return np.where(active, share, 0.0)
 
 def get_new_sales_under_mandate(sales_in, mandate_shares, green_indices):
     """
@@ -223,18 +236,30 @@ def implement_mandate(cap, cum_sales_in, sales_in, year, green_indices,
     if (mandate_shares == 0).all():
         return cum_sales_in, sales_in, cap
     
-    # Compute new sales 
-    if (mandate_shares > 0).any():
-        sales_after_mandate = get_new_sales_under_mandate(sales_in, mandate_shares, green_indices)
+    # # Compute new sales 
+    # if (mandate_shares > 0).any():
+    #     sales_after_mandate = get_new_sales_under_mandate(sales_in, mandate_shares, green_indices)
 
-        # Update capacity
-        sales_difference = sales_after_mandate - sales_in
-        cap = cap + sales_difference
-        cap[:, :, 0] = np.maximum(cap[:, :, 0], 0)
+    #     # Update capacity
+    #     sales_difference = sales_after_mandate - sales_in
+    #     cap = cap + sales_difference
+    #     cap[:, :, 0] = np.maximum(cap[:, :, 0], 0)
 
-        # Update cumulative sales
-        cum_sales_after_mandate = np.copy(cum_sales_in)
-        cum_sales_after_mandate[:, :, 0] += sales_difference[:, :, 0]
+    #     # Update cumulative sales
+    #     cum_sales_after_mandate = np.copy(cum_sales_in)
+    #     cum_sales_after_mandate[:, :, 0] += sales_difference[:, :, 0]
 
-        return cum_sales_after_mandate, sales_after_mandate, cap
+    #     return cum_sales_after_mandate, sales_after_mandate, cap
+    # Compute new sales
+    sales_after_mandate = get_new_sales_under_mandate(sales_in, mandate_shares, green_indices)
 
+    # Update capacity
+    sales_difference = sales_after_mandate - sales_in
+    cap = cap + sales_difference
+    cap[:, :, 0] = np.maximum(cap[:, :, 0], 0)
+
+    # Update cumulative sales
+    cum_sales_after_mandate = np.copy(cum_sales_in)
+    cum_sales_after_mandate[:, :, 0] += sales_difference[:, :, 0]
+
+    return cum_sales_after_mandate, sales_after_mandate, cap

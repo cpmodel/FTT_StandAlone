@@ -1,0 +1,32 @@
+{
+  "package": {
+    "name": "lever_subsidy",
+    "base": "S0",
+    "description": "lever_subsidy",
+    "policies": [
+      {
+        "lever": "tech_subsidy",
+        "countries": [
+          "Brazil",
+          "Vietnam"
+        ],
+        "technologies": [
+          "Solar PV"
+        ],
+        "start": 2026,
+        "end": 2050,
+        "value": -0.3,
+        "mode": "set",
+        "phase_in": 0
+      }
+    ]
+  },
+  "files_written": [
+    {
+      "lever": "tech_subsidy",
+      "file": "FTT-P/MEWT.csv",
+      "countries": 2,
+      "rows": 2
+    }
+  ]
+}

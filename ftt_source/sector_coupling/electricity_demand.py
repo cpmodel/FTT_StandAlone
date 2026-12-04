@@ -9,6 +9,7 @@ import os
 
 # Third-party imports
 import pandas as pd
+import numpy as np
 
 
 
@@ -40,7 +41,8 @@ def electricity_demand_feedback(data, data_baseline, y, titles, units):
         new_demand = data[demand_var][:, elec_index, 0]
         elec_change = new_demand - base_demand
         elec_change = elec_change * conversion_factor
-        data["MEWDX"][:, elec_index, 0] += elec_change
+    #   data["MEWDX"][:, elec_index, 0] += elec_change
+        data["MEWDX"][:, elec_index, 0] += np.nan_to_num(elec_change, nan=0.0, posinf=0.0, neginf=0.0)
   
         
     return data

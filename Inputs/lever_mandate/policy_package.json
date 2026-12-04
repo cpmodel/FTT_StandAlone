@@ -1,0 +1,28 @@
+{
+  "package": {
+    "name": "lever_mandate",
+    "base": "S0",
+    "description": "lever_mandate",
+    "policies": [
+      {
+        "lever": "ev_mandate",
+        "countries": [
+          "India",
+          "Vietnam",
+          "Thailand"
+        ],
+        "start": 2028,
+        "end": 2035,
+        "value": 0.6
+      }
+    ]
+  },
+  "files_written": [
+    {
+      "lever": "ev_mandate",
+      "file": "FTT-Tr/EV mandate.csv",
+      "countries": 3,
+      "rows": 3
+    }
+  ]
+}

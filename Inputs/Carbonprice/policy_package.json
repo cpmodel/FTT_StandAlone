@@ -1,0 +1,28 @@
+{
+  "package": {
+    "name": "Carbonprice",
+    "base": "S0",
+    "policies": [
+      {
+        "lever": "carbon_price",
+        "countries": [
+          "232 Zimbabwe",
+          "57 South Africa (SA)"
+        ],
+        "start": 2026,
+        "end": 2040,
+        "value": 15.0,
+        "mode": "add",
+        "phase_in": 5
+      }
+    ]
+  },
+  "files_written": [
+    {
+      "lever": "carbon_price",
+      "file": "FTT-P/CO2taxP.csv",
+      "countries": 2,
+      "rows": 2
+    }
+  ]
+}
