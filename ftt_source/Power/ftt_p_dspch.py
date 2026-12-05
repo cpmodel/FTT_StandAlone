@@ -123,6 +123,27 @@ def dspch(MWDD, is_storage, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regi
                     s_i[nuclear_idx] = 0.0
                 
 
+        # Cost preferences stay fixed while the remaining capacity is allocated.
+        cost_preferences = np.zeros((num_techs, num_loadbands))
+        valid_band = np.zeros(num_loadbands, dtype=np.bool_)
+        for i in range(num_loadbands - 1):
+            # TODO: Decide whether negative carbon costs for BECCS should affect dispatch.
+            eligible_share = np.sum(dd[:,i] * MEWS[r])
+            if eligible_share <= 0.0:
+                continue
+            # Normalize within the band so VRE growth does not narrow the cost distribution.
+            sig = np.sqrt(np.sum(dd[:,i] * MMCD_lag[r]**2 * MEWS[r]) / eligible_share)
+            if sig <= 0.001:
+                continue
+            exponent = -(MWMC_lag[r] - m0) / sig
+            fn = np.zeros((num_techs))
+            # Approximate exponential
+            fn[np.abs(exponent) < 20] = np.exp(exponent[np.abs(exponent) < 20])
+            fn[exponent >= 20] = 1e9
+            fn[exponent <= -20] = 1e-9
+            cost_preferences[:, i] = fn
+            valid_band[i] = True
+
         # Technologies bid for generation time: weighted MNL
         # Constrained by size of load bands and available tech shares,
         # so allocate in an iterative process to try to find allocation closest
@@ -130,22 +151,10 @@ def dspch(MWDD, is_storage, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regi
         while (s_i.sum() > crit and q < 50):
 
             for i in range(num_loadbands - 1): # NOT intermittent renewables
-                # TODO: Decide whether negative carbon costs for BECCS should affect dispatch.
-                eligible_share = np.sum(dd[:,i] * MEWS[r])
-                if eligible_share <= 0.0:
+                if not valid_band[i]:
                     p_tech[:, i] = np.zeros((num_techs))
                     continue
-                # Normalize within the band so VRE growth does not narrow the cost distribution.
-                sig = np.sqrt(np.sum(dd[:,i] * MMCD_lag[r]**2 * MEWS[r]) / eligible_share)
-                if sig <= 0.001:
-                    p_tech[:, i] = np.zeros((num_techs))
-                    continue
-                exponent = -(MWMC_lag[r] - m0) / sig
-                fn = np.zeros((num_techs))
-                # Approximate exponential
-                fn[np.abs(exponent) < 20] = np.exp(exponent[np.abs(exponent) < 20])
-                fn[exponent >= 20] = 1e9
-                fn[exponent <= -20] = 1e-9
+                fn = cost_preferences[:, i]
                 
                 # Multinomial logit or simplification
                 if (np.sum(dd[:,i] * s_i) > 0 and np.sum(dd[:,i] * s_i * fn) > 0):
