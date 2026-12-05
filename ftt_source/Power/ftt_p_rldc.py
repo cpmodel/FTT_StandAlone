@@ -231,25 +231,18 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
 
     # Different configurations of vre_powers to estimate splits between solar
     # and wind
-    vre_gr_sol = np.maximum((divide(data['MEWS'][:, solar_idx] * data['MEWL'][:, solar_idx],
-                               time_lag['MEWS'][:, solar_idx] * time_lag['MEWL'][:, solar_idx])
-                               - 1.0) * data['MEWS'][:, solar_idx],
-                                0.005)
+    solar_growth = divide(data['MEWS'][:, solar_idx] * data['MEWL'][:, solar_idx],
+                          time_lag['MEWS'][:, solar_idx] * time_lag['MEWL'][:, solar_idx]) - 1.0
+    wind_growth = divide(np.sum(data['MEWS'][:, wind_indices] * data['MEWL'][:, wind_indices], axis=1),
+                         np.sum(time_lag['MEWS'][:, wind_indices] * time_lag['MEWL'][:, wind_indices], axis=1)) - 1.0
+    wind_generation = np.sum(data['MEWG'][:, wind_indices], axis=1)
 
-    vre_ggr_sol = np.maximum((divide(data['MEWS'][:, solar_idx] * data['MEWL'][:, solar_idx],
-                                 time_lag['MEWS'][:, solar_idx] * time_lag['MEWL'][:, solar_idx])
-                                 -1.0)*data['MEWG'][:, solar_idx],
-                                 0.002 * data['MEWG'][:, solar_idx])
-
-    vre_gr_wind = np.maximum((divide(np.sum(data['MEWS'][:, wind_indices] * data['MEWL'][:, wind_indices], axis=1),
-                                 np.sum(time_lag['MEWS'][:, wind_indices] * time_lag['MEWL'][:, wind_indices], axis=1))
-                                 -1.0)*np.sum(data['MEWS'][:, wind_indices], axis=1),
-                                 0.005)
-
-    vre_ggr_wind = np.maximum((divide(np.sum(data['MEWS'][:, wind_indices] * data['MEWL'][:, wind_indices], axis=1),
-                                 np.sum(time_lag['MEWS'][:, wind_indices] * time_lag['MEWL'][:, wind_indices], axis=1))
-                                 -1.0)*np.sum(data['MEWG'][:, wind_indices], axis=1),
-                                 0.002 * np.sum(data['MEWG'][:, wind_indices], axis=1))
+    # Share increments (gr) are used for RLDC perturbations; generation increments
+    # (ggr, GWh) are used for marginal storage costs.
+    vre_gr_sol = np.maximum(solar_growth * data['MEWS'][:, solar_idx], 0.005)
+    vre_ggr_sol = np.maximum(solar_growth * data['MEWG'][:, solar_idx], 0.002 * data['MEWG'][:, solar_idx])
+    vre_gr_wind = np.maximum(wind_growth * np.sum(data['MEWS'][:, wind_indices], axis=1), 0.005)
+    vre_ggr_wind = np.maximum(wind_growth * wind_generation, 0.002 * wind_generation)
 
 
     # What is the impact of additional solar
