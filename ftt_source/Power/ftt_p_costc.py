@@ -245,7 +245,7 @@ def marginal_costs_nonrenewables(MEPD, RERY, MPTR, BCSC, HistC, MRCL, MERC, dt,
         count = 0
         const = 1.25 * 2 * sig[j] 
         # Reserves are unchanged while searching for this substep's price.
-        production_by_cost = MPTR[:, j, None] * BCSC[:, j, 4:]
+        production_by_cost = np.sum(MPTR[:, j, None] * BCSC[:, j, 4:], axis=0)
         
         while abs((dFdt - demand_non_renewables[j]) / demand_non_renewables[j]) > 0.01  and count < 20:
             
@@ -258,7 +258,7 @@ def marginal_costs_nonrenewables(MEPD, RERY, MPTR, BCSC, HistC, MRCL, MERC, dt,
             # the regional production-to-reserve ratio MPTR,
             # the BCSC contains (sparse) regional matrix of reserves at cost level
             # and where_costs_below_price selects costs hist under the currrent cost guess P, with smoothing
-            dFdt = np.sum(production_by_cost * costs_below_price[None, :] * dC)
+            dFdt = np.sum(production_by_cost * costs_below_price * dC)
 
             # Work out price
             # Difference between supply and demand.

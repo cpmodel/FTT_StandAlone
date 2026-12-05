@@ -121,6 +121,22 @@ def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_tec
                     s_i[nuclear_idx] = 0.0
                 
 
+        # Cost preferences stay fixed while the remaining capacity is allocated.
+        cost_preferences = np.zeros((num_techs, num_loadbands))
+        cost_dispersion = np.zeros(num_loadbands)
+        if s_i.sum() > crit:
+            for i in range(num_loadbands - 1):
+                # TODO: In FORTRAN, MMC1 is chosen (which does not include negative carbon prices for BECCS). Switch either.
+                sig = np.sqrt(np.sum(dd[:,i] * MMCD_lag[r]**2 * MEWS[r]))
+                cost_dispersion[i] = sig
+                exponent = -(MWMC_lag[r] - m0) / sig
+                fn = np.zeros((num_techs))
+                # Approximate exponential
+                fn[np.abs(exponent) < 20] = np.exp(exponent[np.abs(exponent) < 20])
+                fn[exponent >= 20] = 1e9
+                fn[exponent <= -20] = 1e-9
+                cost_preferences[:, i] = fn
+
         # Technologies bid for generation time: weighted MNL
         # Constrained by size of load bands and available tech shares,
         # so allocate in an iterative process to try to find allocation closest
@@ -128,17 +144,10 @@ def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_tec
         while (s_i.sum() > crit and q < 50):
 
             for i in range(num_loadbands - 1): # NOT intermittent renewables
-                # TODO: In FORTRAN, MMC1 is chosen (which does not include negative carbon prices for BECCS). Switch either. 
-                sig = np.sqrt(np.sum(dd[:,i] * MMCD_lag[r]**2 * MEWS[r]))
-                exponent = -(MWMC_lag[r] - m0) / sig
-                fn = np.zeros((num_techs))
-                # Approximate exponential
-                fn[np.abs(exponent) < 20] = np.exp(exponent[np.abs(exponent) < 20])
-                fn[exponent >= 20] = 1e9
-                fn[exponent <= -20] = 1e-9
+                fn = cost_preferences[:, i]
                 
                 # Multinomial logit or simplification
-                if (np.sum(dd[:,i] * s_i) > 0 and sig > 0.001 and np.sum(dd[:,i] * s_i * fn) > 0):
+                if (np.sum(dd[:,i] * s_i) > 0 and cost_dispersion[i] > 0.001 and np.sum(dd[:,i] * s_i * fn) > 0):
 
                     p_tech[:, i] = dd[:,i]*s_i*fn / np.sum(dd[:,i]*s_i*fn)
 
