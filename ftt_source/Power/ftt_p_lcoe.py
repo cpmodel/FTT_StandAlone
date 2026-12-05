@@ -124,18 +124,13 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     stor_cost = np.where(stor_mask, storage_sum, 0)
     stor_sd = 0.2 * stor_cost  # Assume standard deviation of 20%
 
-    # Battery-only storage cost (short-term only)
-    battery_cost = np.where(stor_mask, data['MSSP'] / 1000, 0)
-
     # Marginal storage cost
     marg_mask = (msal_rounded >= 3)[:, None]
     marg_stor_cost = np.where(marg_mask, marg_storage_sum, 0)
 
     # Annual costs per kW installed, in $/kW/year
     annual_mu = (fuel + om + stor_cost) * service_mu
-    annual_battery_only = (fuel + om + battery_cost) * service_mu
     annual_policy_mu = (carbon + fuel_tax + marg_stor_cost) * service_mu
-    annual_carbon_mu = carbon * service_mu
     annual_sd_mu = np.sqrt(fuel_sd**2 + om_sd**2 + carbon_sd**2 + stor_sd**2) * service_mu
 
     annual_av = (fuel + om + stor_cost) * service_av
@@ -152,12 +147,9 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
             lifetimes=lt, leadtimes=bt, r=dr)
 
     # Marginal unit costs (for investor decisions)
-    lcoe_bare, lcoe_policy, _, _ = levelised_cost(
-        annual_mu, annual_policy_mu, investment_policy, service_mu)
+    lcoe_bare, lcoe_policy, _, lcoe_sd = levelised_cost(
+        annual_mu, annual_policy_mu, investment_policy, service_mu, annual_sd_mu)
     lcoe_mu_all_policies = lcoe_policy - data['MEFI']
-    _, lcoeco2, _, _ = levelised_cost(annual_mu, annual_carbon_mu, 0.0, service_mu)
-    lcoe_battery_only, _, _, _ = levelised_cost(annual_battery_only, 0.0, 0.0, service_mu)
-    _, _, _, lcoe_sd = levelised_cost(annual_mu, 0.0, 0.0, service_mu, annual_sd_mu)
 
     # Levelised cost of operation: constant over the lifetime, so no discounting needed
     lcoo = fuel + om + stor_cost + marg_stor_cost
@@ -182,15 +174,12 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     value_factor = bcet[:, :, c2ti['23 Value factor']]
     # Cannibalisation: value factor declines linearly with the generation share
     cannibalisation = bcet[:, :, c2ti['24 Cannibalisation factor']]
-    mewg = data['MEWG'].reshape(bcet.shape[0], bcet.shape[1])
-    gen_share = np.divide(mewg, mewg.sum(axis=1, keepdims=True),
-                          out=np.zeros_like(mewg), where=mewg.sum(axis=1, keepdims=True) > 0)
     
     # Blank inputs are loaded as zero; use a neutral baseline of 1 for values below 0.01.
     # Apply this before cannibalisation so the 0.5 floor does not mask the fallback.
     value_factor = np.where(value_factor < 0.01, 1.0, value_factor)
     value_factor = np.where(cannibalisation != 0,
-                            np.maximum(0.5, value_factor * (1 + gen_share * cannibalisation)),
+                            np.maximum(0.5, value_factor * (1 + data['MEWG share'] * cannibalisation)),
                             value_factor)
     if gamma_mode == 'additive':
         lcoe_mu_gamma = (lcoe_mu_all_policies + gamma) / value_factor
@@ -199,11 +188,9 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
 
     # Pass to variables that are stored outside.
     data['MEWC'] = lcoe_bare       # The real bare LCOE without taxes
-    data['MECW'] = lcoeco2         # The real bare LCOE with CO2 costs
     data['MECC'] = lcoe_all_but_co2  # LCOE with policy, without CO2 (matches cascading)
     data['METC'] = lcoe_mu_gamma   # As seen by consumer (generalised cost with value factor)
     data['MTCD'] = dlcoe / value_factor  # Variation on the LCOE distribution
-    data['MECW battery only'] = lcoe_battery_only  # LCOE with only short-term storage
 
     # Additional LCOE variants for MEWP electricity pricing
     data['MECC only CO2'] = lcoe_only_co2   # Bare LCOE + CO2 costs only (for old capacity pricing)

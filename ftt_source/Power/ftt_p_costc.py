@@ -244,6 +244,8 @@ def marginal_costs_nonrenewables(MEPD, RERY, MPTR, BCSC, HistC, MRCL, MERC, dt,
         dFdt = 0
         count = 0
         const = 1.25 * 2 * sig[j] 
+        # Reserves are unchanged while searching for this substep's price.
+        production_by_cost = np.sum(MPTR[:, j, None] * BCSC[:, j, 4:], axis=0)
         
         while abs((dFdt - demand_non_renewables[j]) / demand_non_renewables[j]) > 0.01  and count < 20:
             
@@ -256,7 +258,7 @@ def marginal_costs_nonrenewables(MEPD, RERY, MPTR, BCSC, HistC, MRCL, MERC, dt,
             # the regional production-to-reserve ratio MPTR,
             # the BCSC contains (sparse) regional matrix of reserves at cost level
             # and where_costs_below_price selects costs hist under the currrent cost guess P, with smoothing
-            dFdt = np.sum(MPTR[:, j, None] * BCSC[:, j, 4:] * costs_below_price[None, :] * dC)
+            dFdt = np.sum(production_by_cost * costs_below_price * dC)
 
             # Work out price
             # Difference between supply and demand.
@@ -360,10 +362,18 @@ def update_capacity_factors(BCET, BCSC, MEWL, MERC, MEPD, tech_to_resource,
 
     return BCET, MEWL, MERC
 
-def update_capacity_factors_original(BCET, MEWG, MEWL, BCSC, CSC_Q, MEPD, MERC,
+def update_capacity_factors_original(BCET, MEWG, MEWL, BCSC, MEPD, MERC,
                                      tech_to_resource, num_regions, num_techs, cf_multipliers):
+    """Legacy capacity factor method; build its cost-curve axis only when called."""
     # Type 2: Original variable renewables cost curves (reduced capacity factors)
     CFvar = np.zeros([990])
+
+    num_resources = BCSC.shape[1]
+    lmo = np.arange(990)
+    techs = np.where(BCSC[0, range(num_resources), 0] == 0)[0]
+    CSC_Q = np.zeros([num_regions, num_resources, 990])
+    CSC_Q[:, techs, :] = (BCSC[:, techs, 1, None]
+                          + lmo * (BCSC[:, techs, 2, None] - BCSC[:, techs, 1, None]) / (BCSC[:, techs, 3, None] - 1))
 
     # Update costs in the technology cost matrix BCET (BCET(:, :, 11) is the type of cost curve)
     for r in range(num_regions):           # Loop over region
@@ -538,13 +548,6 @@ def cost_curves(BCET, BCSC, MEWD, MEWG, MEWL, MEPD, MERC, MRCL, RERY, MPTR, MRED
         BCET, MERC, MRCL, tech_to_resource, fuel_type_mask)
 
     
-    # Type 2: Variable renewables cost curves (reduced capacity factors)
-    # The x-axis written out for the old capacity factor cost-supply curves
-    techs = np.where(BCSC[0, range(num_resources), 0] == 0)[0]
-    CSC_Q = np.zeros([num_regions, num_resources, L])
-    CSC_Q[:, techs, :] = (BCSC[:, techs, 1, None]
-                          + lmo * (BCSC[:, techs, 2, None] - BCSC[:, techs, 1, None]) / (BCSC[:, techs, 3, None] - 1))
-        
     # Type 2: New variable renewables cost curves (reduced capacity factors)
     BCET, MEWL, MERC = update_capacity_factors(
         BCET, BCSC, MEWL, MERC, MEPD, tech_to_resource, loadfactor_type_mask, cf_multipliers
