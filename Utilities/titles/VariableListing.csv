@@ -75,8 +75,7 @@ FR08,Exogenous electricity demand,,ktoe,,RTI,FUTI,TIME,,General,-,-,2003,
 MEWC,"LCOE bare, no policies, no carbon cost",,USD(2023)/MWh,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
 MEWB,Spillover learning matrix,,%,,T2TI,T2TI,,,FTT-P,-,-,2001,Y
 MEWA,Substitution matrix,,rate,,RTI,T2TI,T2TI,,FTT-P,-,-,2001,Y
-RERY,Primary energy supply before trade,,PJ,,RTI,ERTI,TIME,,General,-,-,2010,Y
-DPAR,Forecast of population groups,,th person,,RTI,DPTI,TIME,,General,-,-,2010,
+RERY,Primary energy supply before trade,,PJ,,RTI,ERTI,TIME,,FTT-P,-,-,2010,Y
 METC,"LCOE (as seen by investors) incl carbon price, subsidies, FiT",,USD(2023)/MWh,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
 MLCO,Levelised costs of operation,,USD(2023)/MWh,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
 MES2,FTT:Power market share limitation 2,,na,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
@@ -332,7 +331,7 @@ MCCS,FTT:Power technology to fuel use conversion matrix incl CCS,,na,,T2TI,JTI,,
 MADG,Additional generation due storage losses and curtailment,,GWh,,RTI,TIME,,,FTT-P,-,-,2001,
 EXX,Exchange rate (2010=100) from E3ME,,index,,RTI,TIME,,,FTT-P,-,-,2010,Y
 EX13,Exchange rate in 2013 (2010=100),,index,,RTI,TIME,,,FTT-P,-,-,2001,
-REXX,EU local currency per euro rates from E3ME,,index,,RTI,TIME,,,FTT-P,-,-,2010,
+REXX,EU local currency per euro rates from E3ME,,index,,RTI,TIME,,,FTT-H,-,-,2010,
 REX13,EU local currency per euro rates,,index,,RTI,TIME,,,FTT-P,-,-,2001,
 BCET,FTT:Power matrix of technology costs,,various,,RTI,T2TI,C2TI,,FTT-P,-,2023,2001,Y
 IFT1,FTT-IH-CHI Fuel tax,,2010 Euros/MWh,,RTI,ITTI,TIME,,FTT-IH-CHI,-,-,2000,
