@@ -89,7 +89,6 @@ MECS,LCOE incl. carbon price incl subsidies no FiT,,USD(2023)/MWh,,RTI,T2TI,TIME
 MECC,LCOE (for price) no carbon price incl subsidies incl CF,,USD(2023)/MWh,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
 MECC incl CO2,LCOE (for price) including all policies,,USD(2023)/MWh,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
 MECC only CO2,LCOE (for price) including all policies,,USD(2023)/MWh,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
-MCTN,FTT:Power Net curtailment rate by technology,,%,,RTI,T2TI,TIME,,FTT-P,,,2001,
 HJET,FTT-Heat Tech to fuel conversion matrix,,,,HTTI,JTI,,,FTT-H,,,,Y
 HJFC,FTT-Heat Fraction of energy use for heating in households,,,,RTI,JTI,,,FTT-H,,,,Y
 HEWA,FTT-Heat Substitution matrix,,,,HTTI,HTTI,,,FTT-H,,,,Y
@@ -313,20 +312,18 @@ IJT4,FTT-IH-NMM Tech to fuel conversion matrix (fuel x technology),,,,JTI,ITTI,,
 IJT5,FTT-IH-OIS Tech to fuel conversion matrix (fuel x technology),,,,JTI,ITTI,,,FTT-IH-OIS2,,,,
 HWIY,FTT-H Investment by technology,,mEUR(2020),,RTI,HTTI,TIME,,FTT-H,,,2014,
 PRSC14,Price levels in 2014 (2010=100),,index,,RTI,TIME,,,FTT-H,-,-,2001,
-MCTG,FTT:Power Gross curtailment rate by technology,,%,,RTI,T2TI,TIME,,FTT-P,,,2001,
+MCTG,FTT:Power Curtailment rate by technology,,%,,RTI,T2TI,TIME,,FTT-P,,,2001,
 MCSC,FTT:Power cost-supply curves,,na,,RTI,ERTI,CSCTI,,FTT-P,-,-,2001,
 MCRT,FTT:Power curtailment of VRE,,%,,RTI,TIME,,,FTT-P,-,-,2001,
-MCRG,Curtailment,,GWh,,RTI,TIME,,,FTT-P,-,-,2001,
+MCRG,FTT:Power Curtailed electricity,,GWh,,RTI,TIME,,,FTT-P,-,-,2001,
 CO2taxP,FTT:P regional emission permit price,,USD(2023)/tCO2,,RTI,TIME,,,FTT-P,,,2010,
 CO2taxTr,FTT:Tr regional emission price,,USD(2023)/tCO2,,RTI,TIME,,,FTT-Tr,,,2010,
 CO2taxFr,FTT:Fr regional emissions price,,USD(2023)/tCO2,,RTI,TIME,,,FTT-Fr,,,2010,
 CO2taxH,FTT:H regional emissions price,,USD(2023)/tCO2,,RTI,TIME,,,FTT-H,,,2010,
 MCOC,FTT:Power CO2 cost component,,USD(2023)/MWh,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
-MCNA,FTT:Power Net curtailed electricity by technology,,GWh,,RTI,TIME,,,FTT-P,,,2001,
-MCGA,FTT:Power Gross curtailed electricity by technology,,GWh,,RTI,TIME,,,FTT-P,,,2001,
 MCFC,FTT:Power load factor scaling cost component,,USD(2023)/MWh,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
 MCCS,FTT:Power technology to fuel use conversion matrix incl CCS,,na,,T2TI,JTI,,,FTT-P,-,-,2001,Y
-MADG,Additional generation due storage losses and curtailment,,GWh,,RTI,TIME,,,FTT-P,-,-,2001,
+MADG,Additional generation due to storage losses,,GWh,,RTI,TIME,,,FTT-P,-,-,2001,
 EXX,Exchange rate (2010=100) from E3ME,,index,,RTI,TIME,,,FTT-P,-,-,2010,Y
 EX13,Exchange rate in 2013 (2010=100),,index,,RTI,TIME,,,FTT-P,-,-,2001,
 REXX,EU local currency per euro rates from E3ME,,index,,RTI,TIME,,,FTT-H,-,-,2010,

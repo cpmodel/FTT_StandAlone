@@ -79,7 +79,7 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
     Returns
     ----------
     data: dictionary
-    Updated variables are MCRT (curtailment), MCTG (gross curtailment per tech),
+    Updated variables are MCRT (curtailment) and MCTG (curtailment rate per tech),
     MKLB (capacity by load band),
     Four categories of storage costs (long-term vs short-term, normal vs marginal)
 
@@ -216,9 +216,9 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
 
 
     # Gross (pre-curtailment) wind and solar shares for all regions
-    Sw = divide(np.sum(data['MEWG'][:, wind_indices] / (1 - data_dt['MCTN'][:, wind_indices]), axis=1),
+    Sw = divide(np.sum(data['MEWG'][:, wind_indices] / (1 - data_dt['MCTG'][:, wind_indices]), axis=1),
                    e_dem[:])
-    Ss = divide(data['MEWG'][:, solar_idx] / (1 - data_dt["MCTN"][:, solar_idx]),
+    Ss = divide(data['MEWG'][:, solar_idx] / (1 - data_dt["MCTG"][:, solar_idx]),
                    e_dem[:])
 
     Sw = np.minimum(1.3, Sw)   # Only calibrated until roughly 120%, odd behaviour above
@@ -323,7 +323,7 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         if curt_w[r] > 0.75: curt_w[r] = 0.75
         if curt_s[r] > 0.75: curt_s[r] = 0.75
 
-        # Gross curtailment ratio by technology
+        # Technology-specific curtailment rates
         # Note that some curtailed electricity is used to charge storage techs
         data['MCTG'][r] = 0.0
         for w_idx in wind_indices:
