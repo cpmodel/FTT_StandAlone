@@ -130,13 +130,13 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
     # Conditional vector concerning technology properties
     # (same for all regions)
     Svar = data['BCET'][:, :, c2ti['18 Variable (0 or 1)']]
-  
 
     # %% First initialise if necessary
 
     # Initialisation
     if year == power_init_year:
-        
+        data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
+
         # Use historical load factors MWLO for load factor MEWL
         data['MEWL'] = data["MWLO"].copy()
         
@@ -165,7 +165,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
     #%%
     # Up to the last year of historical market share data
     elif year <= histend['MEWG'] and year > power_init_year:
-
+        data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
 
         data['MEWL'] = time_lag['MEWL'].copy()
         data['MEWL'] = np.where((data['MEWL'] < 0.01) & (data['MWLO'] > 0.0),
@@ -316,6 +316,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
 
         # First, fill the time loop variables with the their lagged equivalents
         vars_to_copy = get_domain_vars_to_copy(time_lag, domain, 'FTT-P')
+        vars_to_copy.remove('MCSC')  # Cost curves use data['MCSC'], not the substep lag.
+        vars_to_copy.remove('MEWG share')
         for var in vars_to_copy:
             data_dt[var] = np.copy(time_lag[var])
 
@@ -409,6 +411,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             data['MEWS'] = mews
             data['MEWL'] = mewl_dt
             data['MEWG'] = mewg
+            data['MEWG share'] = divide(mewg, mewg.sum(axis=1, keepdims=True))
             data['MEWK'] = mewk
 
             # Raise error if there are negative values 
@@ -474,6 +477,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
 
             data['MEWG'] = divide(data['MEWS'] * data['MEWL'] * updated_e_sup[:, None],
                                   denominator[:, None])
+            data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
 
             # Update capacities and emissions
             data['MEWK'] = divide(data['MEWG'], data['MEWL']) / 8766
