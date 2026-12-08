@@ -354,6 +354,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         no_it = int(data['noit'])
         dt = 1 / float(no_it)
         annual_generation = np.zeros_like(data['MEWG'])
+        annual_resource_demand = np.zeros_like(data['MEPD'])
+        annual_resource_supply = np.zeros_like(data['RERY'])
         annual_demand = data['MEWDX'][:, elec_idx]
         step_change = (annual_demand - time_lag['MEWDX'][:, elec_idx]) / no_it
 
@@ -590,6 +592,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             data['RERY'] = rery
             data['MRED'] = mred
             data['MRES'] = mres
+            annual_resource_demand += mepd * dt
+            annual_resource_supply += rery * dt
             
             
             # Take into account curtailment, computed above:
@@ -608,6 +612,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
                 data_dt[var] = np.copy(data[var])
         
         data['MEWG'] = annual_generation
+        data['MEPD'] = annual_resource_demand
+        data['RERY'] = annual_resource_supply
         data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
         data['MEWE'] = data['MEWG'] * data['BCET'][:, :, c2ti['15 Emissions (tCO2/GWh)']] / 1e6
 
