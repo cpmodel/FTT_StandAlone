@@ -362,58 +362,6 @@ def update_capacity_factors(BCET, BCSC, MEWL, MERC, MEPD, tech_to_resource,
 
     return BCET, MEWL, MERC
 
-def update_capacity_factors_original(BCET, MEWG, MEWL, BCSC, MEPD, MERC,
-                                     tech_to_resource, num_regions, num_techs, cf_multipliers):
-    """Legacy capacity factor method; build its cost-curve axis only when called."""
-    # Type 2: Original variable renewables cost curves (reduced capacity factors)
-    CFvar = np.zeros([990])
-
-    num_resources = BCSC.shape[1]
-    lmo = np.arange(990)
-    techs = np.where(BCSC[0, range(num_resources), 0] == 0)[0]
-    CSC_Q = np.zeros([num_regions, num_resources, 990])
-    CSC_Q[:, techs, :] = (BCSC[:, techs, 1, None]
-                          + lmo * (BCSC[:, techs, 2, None] - BCSC[:, techs, 1, None]) / (BCSC[:, techs, 3, None] - 1))
-
-    # Update costs in the technology cost matrix BCET (BCET(:, :, 11) is the type of cost curve)
-    for r in range(num_regions):           # Loop over region
-        for j in range(num_techs):      # Loop over technology
-            if(MEPD[r, tech_to_resource[j]] > 0.0):
-
-                # For variable renewables (e.g. wind, solar, wave)
-                # the overall (average) capacity factor decreases as new units have lower and lower CFs
-                if(BCET[r, j, 11] == 0):
-
-                    X = CSC_Q[r, tech_to_resource[j], :]
-                    Y = BCSC[r, tech_to_resource[j], 4:]
-
-                    # Note: the curve is in the form of an inverse capacity factor in BCSC
-                    X0 = MEPD[r, tech_to_resource[j], 0]/3.6 #PJ -> TWh
-                    if X0 > 0.0:
-                        Y0 = np.interp(X0, X, Y)
-                        ind = np.searchsorted(X, X0)  # Find corresponding index
-                    MERC[r, tech_to_resource[j], 0] = 1.0/(Y0 + 0.000001)
-                    BCET[r, j, 10] = 1.0/(Y0 + 0.000001)         # We use an inverse here
-
-                    if j in cf_multipliers:
-                        source_idx, multiplier = cf_multipliers[j]
-                        BCET[r, j, 10] = BCET[r, source_idx, 10] * multiplier
-
-                    if(MEWG[r, j] > 0.01 and X0 > 0):
-
-                        # Average capacity factor costs up to the point of use (integrate CSCurve divided by total use)
-                        CFvar = np.sum(1.0 / (Y[:ind + 1] + 1e-6) / (ind + 1))
-
-                        if CFvar > 0:
-                            MEWL[r, j] = CFvar
-
-                        if j in cf_multipliers:
-                            source_idx, multiplier = cf_multipliers[j]
-                            MEWL[r, j] = MEWL[r, source_idx] * multiplier
-
-        return BCET, MEWL, MERC
-
-
 def update_investment_cost(BCET, BCSC, CSC_Q, MEPD, MERC, tech_to_resource, investment_type_mask):
     '''Increasing investment term type of limit, for technologies such as
     hydropower and geothermal. Unrealistically strict, so turned off'''

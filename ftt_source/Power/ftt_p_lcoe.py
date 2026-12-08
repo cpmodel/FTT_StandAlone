@@ -175,10 +175,13 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
 
     # Cannibalisation: value factor declines linearly with the generation share
     cannibalisation = bcet[:, :, c2ti['25 Cannibalisation factor']]
+
+    # Blank inputs are loaded as zero; use a neutral baseline of 1 for values below 0.01.
+    # Apply this before cannibalisation so the 0.5 floor does not mask the fallback.
+    value_factor = np.where(value_factor < 0.01, 1.0, value_factor)
     value_factor = np.where(cannibalisation != 0,
                             np.maximum(0.5, value_factor * (1 + data['MEWG share'] * cannibalisation)),
                             value_factor)
-    value_factor = np.where(value_factor < 0.01, 1.0, value_factor)
     if gamma_mode == 'additive':
         lcoe_mu_gamma = (lcoe_mu_all_policies + gamma) / value_factor
     else:
@@ -188,7 +191,6 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     data['MEWC'] = lcoe_bare       # The real bare LCOE without taxes
     data['MECC'] = lcoe_all_but_co2  # LCOE with policy, without CO2 (matches cascading)
     data['METC'] = lcoe_mu_gamma   # As seen by consumer (generalised cost with value factor)
-
     data['MTCD'] = np.where(cannibalisation != 0, dlcoe / value_factor, dlcoe)
     # Additional LCOE variants for MEWP electricity pricing
     data['MECC only CO2'] = lcoe_only_co2   # Bare LCOE + CO2 costs only (for old capacity pricing)
