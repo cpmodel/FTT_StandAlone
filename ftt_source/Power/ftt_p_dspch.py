@@ -297,13 +297,33 @@ def apply_availability(data, must_run):
     """
     Must-run plants are limited by availability rather than cost: outages and idled plants
     (e.g. Japanese nuclear), water for hydro, and waste and heat demand for waste and biomass.
-    Scale their load-band capacity factors so they run at their observed load factor MWLO.
+    Match their observed load factor MWLO without exceeding 1 in any load band.
     """
-    dispatched_cf = divide(np.sum(data['MSLB'][:, :, :5] * data['MLLB'][:, :, :5], axis=2),
-                           np.sum(data['MSLB'][:, :, :5], axis=2))
-    availability = np.where((must_run == 1) & (data['MWLO'] > 0.0) & (dispatched_cf > 0.0),
-                            divide(data['MWLO'], dispatched_cf), 1.0)
-    data['MLLB'][:, :, :5] *= availability[:, :, None]
+    capacity = data['MSLB'][:, :, :5]
+    factors = data['MLLB'][:, :, :5]
+    total_capacity = capacity.sum(axis=2)
+    valid = (must_run == 1) & (data['MWLO'] > 0.0) & (total_capacity > 0.0)
+    if not valid.any():
+        return
+
+    weights = capacity[valid] / total_capacity[valid, None]
+    band_factors = factors[valid]
+    target = data['MWLO'][valid]
+    active = (weights > 0.0) & (band_factors > 0.0)
+    maximum = np.sum(weights * (band_factors > 0.0), axis=1)
+    if np.any(target > maximum + 1e-12):
+        raise ValueError("Must-run load factor exceeds available load-band capacity")
+
+    target = np.minimum(target, maximum)
+    lower = np.zeros_like(target)
+    upper = 1.0 / np.min(np.where(active, band_factors, np.inf), axis=1)
+    for _ in range(40):
+        midpoint = (lower + upper) / 2
+        achieved = np.sum(weights * np.minimum(band_factors * midpoint[:, None], 1.0), axis=1)
+        below_target = achieved < target
+        lower = np.where(below_target, midpoint, lower)
+        upper = np.where(below_target, upper, midpoint)
+    factors[valid] = np.minimum(band_factors * ((lower + upper) / 2)[:, None], 1.0)
 
 
 def calibrate_derating(data, observed_cf, is_dispatchable, must_run):
