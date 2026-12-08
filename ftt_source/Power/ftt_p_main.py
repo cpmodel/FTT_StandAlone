@@ -141,15 +141,12 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
     # Must-run plants run at their observed availability and are not derated. Storage is not dispatched
     Smustrun = np.maximum(data['BCET'][:, :, c2ti['24 Must run']], Sstorage)
 
-    if year <= histend['MEWG']:
-        data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
-  
-
     # %% First initialise if necessary
 
     # Initialisation
     if year == power_init_year:
-        
+        data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
+
         # Use historical load factors MWLO for load factor MEWL
         data['MEWL'] = data["MWLO"].copy()
         
@@ -178,7 +175,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
     #%%
     # Up to the last year of historical market share data
     elif year <= histend['MEWG'] and year > power_init_year:
-
+        data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
 
         # Use observed load factors and capacities; the dispatch below does not overwrite them
         data['MEWL'] = np.where(data['MWLO'] > 0.0, data['MWLO'], time_lag['MEWL'])
