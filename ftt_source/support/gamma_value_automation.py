@@ -9,6 +9,12 @@ is smooth across the boundary between the historical and simulated period.
 For the power sector, MWKA (exogenous capacity) is automatically set to -1 during calibration so that
 exogenous capacity constraints do not interfere with the gamma optimisation.
 
+Fits use 200 iterations. Every iteration proposes all eligible regions,
+accepts complete regional gamma vectors, and re-evaluates the combined solution.
+Both temperature and proposal step size decay by 0.99 per iteration.
+Gamma proposals are not shifted towards a zero regional mean; the explicit
+gamma penalty in the objective provides regularisation.
+
 The data gets saved into the Inputs folder, and needs to be manually copied into the Masterfiles (to be further automated when data structures are finalised.)
 
 """
@@ -278,31 +284,24 @@ def compute_roc_logit(state, model, mod, epsilon=1e-6, sim_window=5):
 
 
 
-def adjust_gamma_values_simulated_annealing(state, mod, it, search):
-    """Propose one region's gammas, guided by its historical trend mismatch."""
-    if it == 0:
-        search['regions'] = np.flatnonzero(
-            np.any(state[mod]['hist_share_avg'] > 1e-6, axis=1)
-        )
-        if search['regions'].size == 0:
-            raise ValueError(f"No historical shares available for gamma fitting: {mod}")
-        search['visits'] = np.zeros(state[mod]['gamma'].shape[0], dtype=int)
-    regions = search['regions']
-    if it % len(regions) == 0:
-        search['order'] = np.random.permutation(regions)
-    region = int(search['order'][it % len(regions)])
-    active = state[mod]['hist_share_avg'][region] > 1e-6
-    step = starting_step_size * decay_rate_steps ** search['visits'][region]
-    search['visits'][region] += 1
-    noise = np.random.normal(0, step, size=state[mod]['gamma'].shape[1])
-    difference = state[mod]['roc_diff'][region]
-    delta = 0.5 * noise + 0.5 * step * np.sign(difference)
-    gamma = state[mod]['gamma'][region].copy()
-    gamma[active] += delta[active]
-    gamma[~active] = 0
-    gamma = np.clip(gamma, -1, 1)
-    gamma[active] -= 0.05 * gamma[active].mean()
-    state[mod]['gamma'][region] = np.clip(gamma, -1, 1)
+def adjust_gamma_values_simulated_annealing(state, mod, it):
+    """Propose gammas for every eligible region, guided by historical trends."""
+    regions = np.flatnonzero(
+        np.any(state[mod]['hist_share_avg'] > 1e-6, axis=1)
+    )
+    if regions.size == 0:
+        raise ValueError(f"No historical shares available for gamma fitting: {mod}")
+
+    step = starting_step_size * decay_rate_steps ** it
+    for region in regions:
+        active = state[mod]['hist_share_avg'][region] > 1e-6
+        noise = np.random.normal(0, step, size=state[mod]['gamma'].shape[1])
+        difference = state[mod]['roc_diff'][region]
+        delta = 0.5 * noise + 0.5 * step * np.sign(difference)
+        gamma = state[mod]['gamma'][region].copy()
+        gamma[active] += delta[active]
+        gamma[~active] = 0
+        state[mod]['gamma'][region] = np.clip(gamma, -1, 1)
     return state
 
 def compute_scores(state, mod):
@@ -344,13 +343,13 @@ def get_mean_score(state, modules, score_key='score'):
     return float(score)
 
 
-def accept_or_reject_gamma_changes(state, modules, sweeps, T0):
-    """Accept or reject the complete evaluated proposal, not individual cells."""
-    change = get_mean_score(state, modules) - get_mean_score(state, modules, 'score_lag')
-    temperature = T0 * cooling_rate**sweeps
-    return change >= 0 or (
-        temperature > 0 and np.random.random() < np.exp(change / temperature)
-    )
+def accept_or_reject_gamma_changes(state, mod, iteration, T0):
+    """Accept or reject each region's complete gamma proposal."""
+    change = np.mean(state[mod]['score'] - state[mod]['score_lag'], axis=1)
+    temperature = T0 * cooling_rate**iteration
+    if temperature <= 0:
+        return change >= 0
+    return (change >= 0) | (np.log(np.random.random(change.shape)) < change / temperature)
 
 
 def set_initial_temperature(state, model, mod):
@@ -361,14 +360,9 @@ def set_initial_temperature(state, model, mod):
     score = state[mod]['score']
     score_lag = state[mod]['score_lag']
     
-    # Rule of thumb is to divide by 5. Ignoring non-zero values
-    non_zero_mask = (score != 0) & (score_lag != 0)
-    
-    differences = np.abs(score - score_lag)
-    T0 = np.mean(differences[non_zero_mask]) / 5 if non_zero_mask.any() else 0
-    if T0 == 0 and np.any(differences > 0):
-        print(f"Initial proposal for {mod} only changed previously zero scores; using all score changes for temperature")
-        T0 = np.mean(differences) / 5
+    active_regions = np.any(state[mod]['hist_share_avg'] > 1e-6, axis=1)
+    differences = np.abs(np.mean(score - score_lag, axis=1))
+    T0 = np.mean(differences[active_regions]) / 5 if active_regions.any() else 0
     
     if T0 == 0 or np.isnan(T0):
         raise ValueError(f'T0 is {T0}. Is the module {mod} included in the settings.ini file?')
@@ -403,35 +397,32 @@ def gamma_auto(model):
         best_state = deepcopy(state)
         best_score = get_mean_score(state, modules_to_assess)
         temperature = 0.001
-        # Visits advance even when a gamma proposal is rejected.
-        proposal_search = {mod: {} for mod in modules_to_assess}
-        regions_per_sweep = max(
-            np.count_nonzero(np.any(state[mod]['hist_share_avg'] > 1e-6, axis=1))
+        accepted_counts = {
+            mod: np.zeros(state[mod]['gamma'].shape[0], dtype=int)
             for mod in modules_to_assess
-        )
-        if regions_per_sweep == 0:
-            raise ValueError("No historical shares available for gamma fitting")
-
+        }
         for it in range(max_it):
             previous_state = deepcopy(state)
             for mod in modules_to_assess:
                 state[mod]['gamma_lag'] = state[mod]['gamma'].copy()
                 state[mod]['score_lag'] = state[mod]['score'].copy()
-                state = adjust_gamma_values_simulated_annealing(state, mod, it, proposal_search[mod])
+                state = adjust_gamma_values_simulated_annealing(state, mod, it)
             state = run_model(state, model, power_history)
             if it == 0:
                 temperature = np.mean([
                     set_initial_temperature(state, model, mod) for mod in modules_to_assess
                 ])
-            if not accept_or_reject_gamma_changes(
-                state, modules_to_assess, it / regions_per_sweep, temperature
-            ):
-                state = previous_state
+            for mod in modules_to_assess:
+                accepted = accept_or_reject_gamma_changes(state, mod, it, temperature)
+                accepted_counts[mod] += accepted
+                state[mod]['gamma'][~accepted] = previous_state[mod]['gamma'][~accepted]
+            state = run_model(state, model, power_history)
             score = get_mean_score(state, modules_to_assess)
             if score > best_score:
                 best_state, best_score = deepcopy(state), score
             if it % 50 == 0:
                 print(f"Run {run}, iteration {it}: score {score:.6f}, best {best_score:.6f}")
+
 
         state = run_model(best_state, model, power_history)
         for mod in modules_to_assess:
@@ -450,11 +441,11 @@ if __name__ == "__main__":
     # %% Run combined function
 
     total_runs = 1
-    max_it = 400
+    max_it = 200
     lambda_reg = 0.05  # Regularisation strength
     starting_step_size = 0.3
-    decay_rate_steps = 0.96 
-    cooling_rate = 0.94  # Temperature multiplier per regional sweep
+    decay_rate_steps = 0.99
+    cooling_rate = 0.99  # Temperature multiplier per iteration
     global_weight = 0.5
 
     state, run_history = gamma_auto(model)
