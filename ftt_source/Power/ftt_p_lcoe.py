@@ -191,7 +191,7 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     data['MEWC'] = lcoe_bare       # The real bare LCOE without taxes
     data['MECC'] = lcoe_all_but_co2  # LCOE with policy, without CO2 (matches cascading)
     data['METC'] = lcoe_mu_gamma   # As seen by consumer (generalised cost with value factor)
-    data['MTCD'] = np.where(cannibalisation != 0, dlcoe / value_factor, dlcoe)
+    data['MTCD'] = dlcoe / value_factor
     # Additional LCOE variants for MEWP electricity pricing
     data['MECC only CO2'] = lcoe_only_co2   # Bare LCOE + CO2 costs only (for old capacity pricing)
     data['MECC incl CO2'] = lcoe_incl_co2   # LCOE with subsidies + CO2 (for new capacity pricing)
