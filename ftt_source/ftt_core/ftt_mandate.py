@@ -102,6 +102,9 @@ def implement_seeding(
     Applies a small mandate based on the global green sales share to bootstrap
     green technology adoption during the first years of the simulation.
     """
+    if year >= histend + seeding_years:
+        return cum_sales_in, sales_in, cap
+
     # Calculate global green share.
     total_sales = np.sum(sales_in)
     if total_sales == 0:

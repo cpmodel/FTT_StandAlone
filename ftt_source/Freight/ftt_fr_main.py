@@ -312,13 +312,16 @@ def solve(data, time_lag, titles, histend, year, domain):
                 )
 
             # Recalculate zews per class
-            for r in range(num_regions):
-                for veh_class in range(n_veh_classes):
-                    denominator = np.sum(data['ZEWK'][r, veh_class::n_veh_classes])
-                    if denominator > 0:
-                        data['ZEWS'][r, veh_class::n_veh_classes] = (
-                                data['ZEWK'][r, veh_class::n_veh_classes]
-                                / denominator )
+            for veh_class in range(n_veh_classes):
+                class_techs = slice(veh_class, None, n_veh_classes)
+                class_capacity = data['ZEWK'][:, class_techs]
+                class_totals = class_capacity.sum(axis=1)
+                regions_with_capacity = class_totals > 0
+
+                data['ZEWS'][regions_with_capacity, class_techs] = (
+                    class_capacity[regions_with_capacity]
+                    / class_totals[regions_with_capacity, None]
+                )
                 
             
             

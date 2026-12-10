@@ -411,8 +411,7 @@ def solve(data, time_lag, titles, histend, year, domain):
 
 
 
-            # Calculate levelised cost again
-            carbon_costs = set_carbon_tax(data, c3ti, year)
+            # Recalculate costs after learning
             data = get_lcot(data, titles, carbon_costs, year)
 
             # =================================================================
