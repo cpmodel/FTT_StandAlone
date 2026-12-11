@@ -50,6 +50,7 @@ MLBP,FTT:Power Marginal costs per load band (serves as the price),,USD(2023)/MWh
 MLB1,Normalised residual load band heights,,%,,RTI,LBTI,TIME,,FTT-P,,,2001,
 MLB0,Cumulative residual load band heights,,%,,RTI,LBTI,TIME,,FTT-P,,,2001,
 MKLB,Capacity by load band,,GW,,RTI,LBTI,TIME,,FTT-P,-,-,2001,
+MDRT,FTT:Power derating of flexible load-band capacity factors by technology (calibrated on history),,-,,RTI,T2TI,TIME,,FTT-P,-,-,2001,
 FRET,Energy supply,,ktoe,,RTI,FUTI,TIME,,FTT-P,-,-,2010,
 LAT,Latitude of region centroid,,degrees,,RTI,,,,FTT-P,-,-,-,Y
 RLDCMAP,RLDC region mapping index (0-7),,int,,RTI,,,,FTT-P,-,-,-,Y

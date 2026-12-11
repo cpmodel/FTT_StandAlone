@@ -172,9 +172,10 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     # LCOE augmented with gamma values (and optionally value factor)
     gamma = bcet[:, :, c2ti['22 Gamma']]
     value_factor = bcet[:, :, c2ti['23 Value factor']]
+
     # Cannibalisation: value factor declines linearly with the generation share
-    cannibalisation = bcet[:, :, c2ti['24 Cannibalisation factor']]
-    
+    cannibalisation = bcet[:, :, c2ti['25 Cannibalisation factor']]
+
     # Blank inputs are loaded as zero; use a neutral baseline of 1 for values below 0.01.
     # Apply this before cannibalisation so the 0.5 floor does not mask the fallback.
     value_factor = np.where(value_factor < 0.01, 1.0, value_factor)
@@ -190,8 +191,7 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     data['MEWC'] = lcoe_bare       # The real bare LCOE without taxes
     data['MECC'] = lcoe_all_but_co2  # LCOE with policy, without CO2 (matches cascading)
     data['METC'] = lcoe_mu_gamma   # As seen by consumer (generalised cost with value factor)
-    data['MTCD'] = dlcoe / value_factor  # Variation on the LCOE distribution
-
+    data['MTCD'] = dlcoe / value_factor
     # Additional LCOE variants for MEWP electricity pricing
     data['MECC only CO2'] = lcoe_only_co2   # Bare LCOE + CO2 costs only (for old capacity pricing)
     data['MECC incl CO2'] = lcoe_incl_co2   # LCOE with subsidies + CO2 (for new capacity pricing)
@@ -202,10 +202,15 @@ def get_lcoe(data, titles, gamma_mode='multiplicative'):
     data['MCOC'] = bcet[:, :, 0]
     data['MCFC'] = bcet[:, :, c2ti['11 Decision Load Factor']]  # Marginal capacity factor
 
-    # Marginal costs
-    data['MWMC'] = bcet[:, :, 0] + bcet[:, :, 4] + bcet[:, :, 6]
+    # Marginal costs for dispatch. Fuel costs include the yearly fuel price index (FPIX).
+    # The O&M input includes fixed O&M, which does not affect dispatch;
+    # assume 25% of O&M is variable until the cost data separate the two.
+    # TODO: When premature replacement is integrated in Power, add a separate variable
+    # for variable O&M so replacement can include total O&M without changing dispatch costs.
+    variable_om_share = 0.25
+    data['MWMC'] = carbon + fuel + variable_om_share * om
 
-    data['MMCD'] = np.sqrt(bcet[:, :, 1] ** 2 + bcet[:, :, 5] ** 2 + bcet[:, :, 7] ** 2)
+    data['MMCD'] = np.sqrt(carbon_sd ** 2 + fuel_sd ** 2 + (variable_om_share * om_sd) ** 2)
 
       
     # Check if METC is nan

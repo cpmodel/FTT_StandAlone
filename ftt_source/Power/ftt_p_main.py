@@ -64,7 +64,8 @@ from ftt_source.support.divide import divide
 from ftt_source.support.check_market_shares import check_market_shares
 from ftt_source.support.get_vars_to_copy import get_domain_vars_to_copy
 from ftt_source.Power.ftt_p_rldc import rldc
-from ftt_source.Power.ftt_p_dspch import dspch, calculate_load_factors_from_dispatch
+from ftt_source.Power.ftt_p_dspch import (dspch, calculate_load_factors_from_dispatch, apply_availability,
+                                          calibrate_derating, derate_load_bands)
 from ftt_source.Power.ftt_p_lcoe import get_lcoe, set_carbon_tax
 from ftt_source.Power.ftt_p_fuel_price import get_marginal_fuel_prices_mewp
 #from ftt_source.Power.ftt_p_integration_costs import add_vre_integration_costs
@@ -74,6 +75,38 @@ from ftt_source.Power.ftt_p_initialisation import build_power_settings
 
 from ftt_source.sector_coupling.transport_batteries_to_power import second_hand_batteries
 from ftt_source.sector_coupling.battery_lbd import power_battery_additions_dt
+
+
+def historical_capacity(data):
+    """Observed end-of-year capacity, or MEWG/MEWL where capacity is missing."""
+    estimate = divide(data['MEWG'], data['MEWL']) / 8766
+    return np.where(data['MEWK'] > 0.0, data['MEWK'], estimate)
+
+
+def report_calibration_errors(year, data, unmatched, calibration_error, titles,
+                              n_regions=10, n_techs=5):
+    """Warn when dispatch calibration cannot reproduce observed load factors."""
+    region_generation = data['MEWG'].sum(axis=1)
+    top_regions = np.argsort(region_generation)[-n_regions:]
+    region_titles = titles['RTI']
+    tech_names = titles['T2TI']
+    reported = []
+    for r in top_regions:
+        region_number = region_titles[r].split(' ', 1)[0]
+        for t in np.argsort(data['MEWG'][r])[-n_techs:]:
+            if unmatched[r, t]:
+                reported.append((region_number, tech_names[t], calibration_error[r, t]))
+    if not reported:
+        return
+    reported.sort(key=lambda item: item[2], reverse=True)
+    combinations = "; ".join(
+        f"{region}/{tech} ({error * 100:.1f} pp)"
+        for region, tech, error in reported
+    )
+    print(f"Warning: Power dispatch calibration in {year}: "
+          f"{len(reported)} of the largest region/technology combinations cannot match "
+          f"observed load factors within multiplier bounds 0.1-3. "
+          f"Combinations (Region/Tech): {combinations}\n")
 
 
 # %% main function
@@ -130,6 +163,9 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
     # Conditional vector concerning technology properties
     # (same for all regions)
     Svar = data['BCET'][:, :, c2ti['18 Variable (0 or 1)']]
+    Sstorage = data['BCET'][:, :, c2ti['21 Storage']]
+    # Must-run plants run at their observed availability and are not derated. Storage is not dispatched
+    Smustrun = np.maximum(data['BCET'][:, :, c2ti['24 Must run']], Sstorage)
 
     # %% First initialise if necessary
 
@@ -141,7 +177,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         data['MEWL'] = data["MWLO"].copy()
         
         # Capacities
-        data['MEWK'] = divide(data['MEWG'], data['MEWL']) / 8766
+        data['MEWK'] = historical_capacity(data)
         
         # Capacity shares
         data['MEWS'] = divide(data['MEWK'], np.sum(data['MEWK'], axis=1, keepdims=True))
@@ -167,13 +203,10 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
     elif year <= histend['MEWG'] and year > power_init_year:
         data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
 
-        data['MEWL'] = time_lag['MEWL'].copy()
-        data['MEWL'] = np.where((data['MEWL'] < 0.01) & (data['MWLO'] > 0.0),
-                                 data['MWLO'], data['MEWL'])
-
-        # Initialise starting capacities
-        # TODO: ensure that MSET version has reliable MWLO values, so that we can use data instead of estimates 
-        data['MEWK'] = divide(data['MEWG'], data['MEWL']) / 8766
+        # Use observed load factors and capacities; the dispatch below does not overwrite them
+        data['MEWL'] = np.where(data['MWLO'] > 0.0, data['MWLO'], time_lag['MEWL'])
+        observed_mewl = data['MEWL'].copy()
+        data['MEWK'] = historical_capacity(data)
 
         # Update market shares
         data['MEWS'] = divide(data['MEWK'], np.sum(data['MEWK'], axis=1, keepdims=True))
@@ -190,7 +223,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
 
         # 3--- Call dispatch routine to connect market shares to load bands
         # Call DSPCH function to dispatch flexible capacity based on MC
-        mslb, mllb, mes1, mes2 = dspch(data['MWDD'], data['MEWS'], data['MKLB'], data['MCRT'],
+        mslb, mllb, mes1, mes2 = dspch(data['MWDD'], Sstorage, data['MEWS'], data['MKLB'], data['MCRT'],
                                 data['MEWL'], time_lag['MWMC'], time_lag['MMCD'],
                                 num_regions, num_techs, num_loadbands, nuclear_idx)
         
@@ -198,10 +231,21 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         data['MLLB'] = mllb
         data['MES1'] = mes1
         data['MES2'] = mes2
-        
+        apply_availability(data, Smustrun)
 
-        # Calculate load factor (MEWL) and generation by load-band in place
+        # Calibrate the derating so that each flexible technology matches its observed load factor
         calculate_load_factors_from_dispatch(data, titles, elec_idx)
+        data['MDRT'] = calibrate_derating(data, observed_mewl, 1 - Svar, Smustrun)
+        derate_load_bands(data, data['MDRT'], Smustrun)
+
+        # Generation by load-band, keeping the observed load factors
+        calculate_load_factors_from_dispatch(data, titles, elec_idx)
+        calibration_error = np.abs(data['MEWL'] - observed_mewl)
+        unmatched = ((Svar == 0) & (Smustrun == 0) & (data['MEWS'] > 0.0)
+                     & (observed_mewl > 0.0) & (calibration_error > 1e-6))
+
+        report_calibration_errors(year, data, unmatched, calibration_error, titles)
+        data['MEWL'] = observed_mewl.copy()
 
         # Adjust capacity factors for VRE due to curtailment, and to cover efficiency losses during
         # Gross Curtailed electricity
@@ -222,12 +266,6 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
 
         # C02 emissions for carbon costs (MtC02)
         data['MEWE'] = data['MEWG'] * data['BCET'][:, :, c2ti['15 Emissions (tCO2/GWh)']] / 1e6
-
-        
-        # Update capacities MEWK and market shares MEWS
-        data['MEWK'] = divide(data['MEWG'], data['MEWL']) / 8766
-        # Safe divide to avoid inf when capacity sum is zero
-        data['MEWS'] = np.divide(data['MEWK'], data['MEWK'].sum(axis=1, keepdims=True))
 
         data["MEWI"] = get_sales_yearly(
             data["MEWK"],
@@ -289,8 +327,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         data['MRED'] = mred
         data['MRES'] = mres
 
-        # Take into account curtailment again:
-        data["MEWL"] = data["MEWL"] * (1 - data["MCTN"])
+        # Observed load factors already include curtailment; only the decision load factor is adjusted
+        data['MEWL'] = observed_mewl
         data['BCET'][:, :, c2ti['11 Decision Load Factor']] *= (1 - data["MCTN"])
         
         # =====================================================================
@@ -314,6 +352,9 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
 
         data_dt = {}
 
+        # Keep the derating calibrated in the last historical year
+        data['MDRT'] = time_lag['MDRT'].copy()
+
         # First, fill the time loop variables with the their lagged equivalents
         vars_to_copy = get_domain_vars_to_copy(time_lag, domain, 'FTT-P')
         vars_to_copy.remove('MCSC')  # Cost curves use data['MCSC'], not the substep lag.
@@ -335,6 +376,11 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         # Number of timesteps no_it and timestep size dt
         no_it = int(data['noit'])
         dt = 1 / float(no_it)
+        annual_generation = np.zeros_like(data['MEWG'])
+        annual_resource_demand = np.zeros_like(data['MEPD'])
+        annual_resource_supply = np.zeros_like(data['RERY'])
+        annual_demand = data['MEWDX'][:, elec_idx]
+        step_change = (annual_demand - time_lag['MEWDX'][:, elec_idx]) / no_it
 
         
         # =====================================================================
@@ -345,8 +391,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         for t in range(1, no_it + 1):
             
 
-            # Given that we know the demand at the end of the year, we can alternatively cheat for additional accuracy
-            MEWDt = time_lag['MEWDX'][:, elec_idx] + (data['MEWDX'][:, elec_idx] - time_lag['MEWDX'][:, elec_idx]) * t/no_it
+            # Centre the demand trend so its substep average equals annual demand.
+            MEWDt = annual_demand + step_change * (t - (no_it + 1) / 2)
             
             MEWDt += data_dt['MADG'] * 0.0036
             e_demand = MEWDt * 1000/3.6
@@ -437,7 +483,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             # =================================================================
             # Call DSPCH function to dispatch flexible capacity based on MC
 
-            mslb, mllb, mes1, mes2 = dspch(data['MWDD'], data['MEWS'], data['MKLB'], data['MCRT'],
+            mslb, mllb, mes1, mes2 = dspch(data['MWDD'], Sstorage, data['MEWS'], data['MKLB'], data['MCRT'],
                                            data['MEWL'], data_dt['MWMC'], data_dt['MMCD'],
                                            num_regions, num_techs, num_loadbands, nuclear_idx)
             data['MSLB'] = mslb
@@ -446,6 +492,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             data['MES2'] = mes2
             
             # Calculate load factor (MEWL) and generation by load-band in place
+            apply_availability(data, Smustrun)
+            derate_load_bands(data, data['MDRT'], Smustrun)
             calculate_load_factors_from_dispatch(data, titles, elec_idx)
             
             
@@ -479,9 +527,9 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
                                   denominator[:, None])
             data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
 
-            # Update capacities and emissions
+            # Keep capacity at the substep endpoint; accumulate generation over the year.
             data['MEWK'] = divide(data['MEWG'], data['MEWL']) / 8766
-            data['MEWE'] = data['MEWG'] * data['BCET'][:, :, c2ti['15 Emissions (tCO2/GWh)']] / 1e6
+            annual_generation += data['MEWG'] * dt
             
             
             # Update investment (MEWI: up to timestep t, mewi_t is in timestep t)
@@ -567,6 +615,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             data['RERY'] = rery
             data['MRED'] = mred
             data['MRES'] = mres
+            annual_resource_demand += mepd * dt
+            annual_resource_supply += rery * dt
             
             
             # Take into account curtailment, computed above:
@@ -584,6 +634,12 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
             for var in vars_to_copy:
                 data_dt[var] = np.copy(data[var])
         
+        data['MEWG'] = annual_generation
+        data['MEPD'] = annual_resource_demand
+        data['RERY'] = annual_resource_supply
+        data['MEWG share'] = divide(data['MEWG'], data['MEWG'].sum(axis=1, keepdims=True))
+        data['MEWE'] = data['MEWG'] * data['BCET'][:, :, c2ti['15 Emissions (tCO2/GWh)']] / 1e6
+
         if not mset_coupling:
             data = get_marginal_fuel_prices_mewp(data, titles, Svar, wind_solar_indices, fuel_price_indices)
 

@@ -17,8 +17,6 @@ import numpy as np
 from numba import njit, prange
 
 
-
-
 # %% dispatch function
 # -----------------------------------------------------------------------------
 # ------------------------- DISPATCH of capacity ------------------------------
@@ -26,7 +24,7 @@ from numba import njit, prange
 
 # Jit-in-time compilation. Comment this line out if you need to debug *in* the function
 @njit(cache=True, parallel=True)  # Removed fastmath=True to prevent inf/nan from unsafe float ops
-def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_techs, num_loadbands, nuclear_idx):
+def dspch(MWDD, is_storage, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_techs, num_loadbands, nuclear_idx):
     """
     Calculates dispatch of capacity.
 
@@ -37,6 +35,8 @@ def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_tec
     -----------
     MWDD: NumPy array
         Matrix of load band tech suitability
+    is_storage: NumPy array
+        Storage technologies (1) by region; these are not dispatched
     MEWS: NumPy array
         Market shares for the current year
     MKLB: NumPy array
@@ -90,8 +90,8 @@ def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_tec
         d_slb = np.zeros((num_techs, num_loadbands))
         cflb = np.zeros((num_techs, num_loadbands))
         q = 0
-        # Shares of capacity by tech
-        s_i = s_not_var * MEWS[r]
+        # Shares of capacity by tech. Storage is not dispatched: its load factor falls back to MWLO
+        s_i = s_not_var * (1.0 - is_storage[r]) * MEWS[r]
         # Shares of capacity by load band
         klb = np.zeros((num_loadbands))
         klb[:5] = MKLB[r, :5]
@@ -123,19 +123,24 @@ def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_tec
 
         # Cost preferences stay fixed while the remaining capacity is allocated.
         cost_preferences = np.zeros((num_techs, num_loadbands))
-        cost_dispersion = np.zeros(num_loadbands)
-        if s_i.sum() > crit:
-            for i in range(num_loadbands - 1):
-                # TODO: In FORTRAN, MMC1 is chosen (which does not include negative carbon prices for BECCS). Switch either.
-                sig = np.sqrt(np.sum(dd[:,i] * MMCD_lag[r]**2 * MEWS[r]))
-                cost_dispersion[i] = sig
-                exponent = -(MWMC_lag[r] - m0) / sig
-                fn = np.zeros((num_techs))
-                # Approximate exponential
-                fn[np.abs(exponent) < 20] = np.exp(exponent[np.abs(exponent) < 20])
-                fn[exponent >= 20] = 1e9
-                fn[exponent <= -20] = 1e-9
-                cost_preferences[:, i] = fn
+        valid_band = np.zeros(num_loadbands, dtype=np.bool_)
+        for i in range(num_loadbands - 1):
+            # TODO: Decide whether negative carbon costs for BECCS should affect dispatch.
+            eligible_share = np.sum(dd[:,i] * MEWS[r])
+            if eligible_share <= 0.0:
+                continue
+            # Normalize within the band so VRE growth does not narrow the cost distribution.
+            sig = np.sqrt(np.sum(dd[:,i] * MMCD_lag[r]**2 * MEWS[r]) / eligible_share)
+            if sig <= 0.001:
+                continue
+            exponent = -(MWMC_lag[r] - m0) / sig
+            fn = np.zeros((num_techs))
+            # Approximate exponential
+            fn[np.abs(exponent) < 20] = np.exp(exponent[np.abs(exponent) < 20])
+            fn[exponent >= 20] = 1e9
+            fn[exponent <= -20] = 1e-9
+            cost_preferences[:, i] = fn
+            valid_band[i] = True
 
         # Technologies bid for generation time: weighted MNL
         # Constrained by size of load bands and available tech shares,
@@ -144,10 +149,13 @@ def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_tec
         while (s_i.sum() > crit and q < 50):
 
             for i in range(num_loadbands - 1): # NOT intermittent renewables
+                if not valid_band[i]:
+                    p_tech[:, i] = np.zeros((num_techs))
+                    continue
                 fn = cost_preferences[:, i]
                 
                 # Multinomial logit or simplification
-                if (np.sum(dd[:,i] * s_i) > 0 and cost_dispersion[i] > 0.001 and np.sum(dd[:,i] * s_i * fn) > 0):
+                if (np.sum(dd[:,i] * s_i) > 0 and np.sum(dd[:,i] * s_i * fn) > 0):
 
                     p_tech[:, i] = dd[:,i]*s_i*fn / np.sum(dd[:,i]*s_i*fn)
 
@@ -204,7 +212,7 @@ def dspch(MWDD, MEWS, MKLB, MCRT, MEWL, MWMC_lag, MMCD_lag, num_regions, num_tec
         cflb = np.where(cflb==0, 1, cflb)
 
         # Save in data dict
-        MLLB[r, :, :] = cflb * 1
+        MLLB[r, :, :] = cflb
 
         # Upper share limit: set to ones for now (no upper limit, but
         # resistance to 100% market shares for any single tech)
@@ -274,8 +282,7 @@ def calculate_load_factors_from_dispatch(data, titles, elec_idx):
     # Store generation by load band (region x tech x lb)
     data['Gen_by_lb'] = glb3
 
-    # Use default load factors for near-zero values (matching Cascading's simulation period behavior)
-    # Cascading line 664: uses <= 0.0001 threshold in simulation period
+    # Use default load factors for near-zero values.
     zero_lf = data['MEWL'] <= 0.0001
     data['MEWL'] = np.where(
         zero_lf,
@@ -283,3 +290,78 @@ def calculate_load_factors_from_dispatch(data, titles, elec_idx):
         data['MEWL']
     )
     
+
+def apply_availability(data, must_run):
+    """
+    Must-run plants are limited by availability rather than cost: outages and idled plants
+    (e.g. Japanese nuclear), water for hydro, and waste and heat demand for waste and biomass.
+    Match their observed load factor MWLO without exceeding 1 in any load band.
+    """
+    capacity = data['MSLB'][:, :, :5]
+    factors = data['MLLB'][:, :, :5]
+    total_capacity = capacity.sum(axis=2)
+    valid = (must_run == 1) & (data['MWLO'] > 0.0) & (total_capacity > 0.0)
+    if not valid.any():
+        return
+
+    weights = capacity[valid] / total_capacity[valid, None]
+    band_factors = factors[valid]
+    target = data['MWLO'][valid]
+    active = (weights > 0.0) & (band_factors > 0.0)
+    maximum = np.sum(weights * (band_factors > 0.0), axis=1)
+    if np.any(target > maximum + 1e-12):
+        raise ValueError("Must-run load factor exceeds available load-band capacity")
+
+    target = np.minimum(target, maximum)
+    lower = np.zeros_like(target)
+    upper = 1.0 / np.min(np.where(active, band_factors, np.inf), axis=1)
+    for _ in range(40):
+        midpoint = (lower + upper) / 2
+        achieved = np.sum(weights * np.minimum(band_factors * midpoint[:, None], 1.0), axis=1)
+        below_target = achieved < target
+        lower = np.where(below_target, midpoint, lower)
+        upper = np.where(below_target, upper, midpoint)
+    factors[valid] = np.minimum(band_factors * ((lower + upper) / 2)[:, None], 1.0)
+
+
+def calibrate_derating(data, observed_cf, is_dispatchable, must_run):
+    """
+    Calibrate effective utilisation of each flexible (dispatchable, not must-run)
+    technology, accounting for the per-band cap of 1 in derate_load_bands.
+    Kept fixed in projections, so dispatch determines changes rather than levels.
+    Bounded between 0.1 and 3; unreachable targets use the nearest bound.
+    Call after calculate_load_factors_from_dispatch.
+    """
+    is_flexible = (is_dispatchable == 1) & (must_run == 0)
+    capacity = data['MSLB'][:, :, :5]
+    total_capacity = capacity.sum(axis=2)
+    valid = is_flexible & (observed_cf > 0.0) & (total_capacity > 0.0)
+    derating = np.ones_like(observed_cf)
+    if not valid.any():
+        return derating
+
+    weights = capacity[valid] / total_capacity[valid, None]
+    factors = data['MLLB'][:, :, :5][valid]
+    target = observed_cf[valid]
+    lower = np.full(target.shape, 0.1)
+    upper = np.full(target.shape, 3.0)
+    for _ in range(40):
+        midpoint = (lower + upper) / 2
+        achieved = np.sum(weights * np.minimum(factors * midpoint[:, None], 1.0), axis=1)
+        below_target = achieved < target
+        lower = np.where(below_target, midpoint, lower)
+        upper = np.where(below_target, upper, midpoint)
+    derating[valid] = (lower + upper) / 2
+    return derating
+
+
+def derate_load_bands(data, derating, must_run):
+    """
+    Scale the load-band capacity factors of all but the must-run technologies.
+    Capacity factors are capped at 1.
+
+    Band hours are representative: calibration allows higher or lower effective
+    utilisation than the nominal band, rather than only correcting for outages.
+    """
+    derating = np.where(must_run == 1, 1.0, derating)
+    data['MLLB'][:, :, :5] = np.minimum(data['MLLB'][:, :, :5] * derating[:, :, None], 1.0)
