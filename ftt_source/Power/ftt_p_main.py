@@ -83,6 +83,32 @@ def historical_capacity(data):
     return np.where(data['MEWK'] > 0.0, data['MEWK'], estimate)
 
 
+def report_calibration_errors(year, data, unmatched, calibration_error, titles,
+                              n_regions=10, n_techs=5):
+    """Warn when dispatch calibration cannot reproduce observed load factors."""
+    region_generation = data['MEWG'].sum(axis=1)
+    top_regions = np.argsort(region_generation)[-n_regions:]
+    region_titles = titles['RTI']
+    tech_names = titles['T2TI']
+    reported = []
+    for r in top_regions:
+        region_number = region_titles[r].split(' ', 1)[0]
+        for t in np.argsort(data['MEWG'][r])[-n_techs:]:
+            if unmatched[r, t]:
+                reported.append((region_number, tech_names[t], calibration_error[r, t]))
+    if not reported:
+        return
+    reported.sort(key=lambda item: item[2], reverse=True)
+    combinations = "; ".join(
+        f"{region}/{tech} ({error * 100:.1f} pp)"
+        for region, tech, error in reported
+    )
+    print(f"Warning: Power dispatch calibration in {year}: "
+          f"{len(reported)} of the largest region/technology combinations cannot match "
+          f"observed load factors within multiplier bounds 0.1-3. "
+          f"Combinations (Region/Tech): {combinations}\n")
+
+
 # %% main function
 # -----------------------------------------------------------------------------
 # ----------------------------- Main ------------------------------------------
@@ -217,11 +243,8 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         calibration_error = np.abs(data['MEWL'] - observed_mewl)
         unmatched = ((Svar == 0) & (Smustrun == 0) & (data['MEWS'] > 0.0)
                      & (observed_mewl > 0.0) & (calibration_error > 1e-6))
-        if unmatched.any():
-            print(f"Warning: Power dispatch calibration in {year}: "
-                  f"{np.count_nonzero(unmatched)} region/technology pairs cannot match "
-                  f"observed load factors within multiplier bounds 0.1-3. "
-                  f"Maximum error: {calibration_error[unmatched].max() * 100:.2f} percentage points.")
+
+        report_calibration_errors(year, data, unmatched, calibration_error, titles)
         data['MEWL'] = observed_mewl.copy()
 
         # Adjust capacity factors for VRE due to curtailment, and to cover efficiency losses during
