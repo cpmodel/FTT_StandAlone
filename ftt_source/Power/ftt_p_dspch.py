@@ -16,8 +16,6 @@ Functions included:
 import numpy as np
 from numba import njit, prange
 
-from ftt_source.support.divide import divide
-
 
 # %% dispatch function
 # -----------------------------------------------------------------------------
