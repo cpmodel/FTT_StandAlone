@@ -133,7 +133,6 @@ def get_marginal_fuel_prices_mewp(data, titles, Svar, wind_solar_indices, fuel_p
         - MEWK: Installed capacity
         - MEWI: New investment
         - MEWL: Load factors
-        - MEWG: Generation
         - MEWG share: Generation shares
         - MECC incl CO2: LCOE with all policies
         - MECC only CO2: LCOE with CO2 only
@@ -271,7 +270,7 @@ def get_merit_order_price(data, r, Svar):
 
     vre_weight = 0.0
     non_vre_price = 0.0
-    share_VRE = np.sum(data["MEWG"][r] * Svar[r]) / max(np.sum(data["MEWG"][r]), 1e-10)
+    share_VRE = np.sum(data["MEWG share"][r] * Svar[r])
     if share_VRE > 0.40:
         vre_weight = (1.0 / 0.6) * share_VRE - 2.0 / 3.0
 

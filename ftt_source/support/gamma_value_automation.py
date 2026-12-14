@@ -9,6 +9,12 @@ is smooth across the boundary between the historical and simulated period.
 For the power sector, MWKA (exogenous capacity) is automatically set to -1 during calibration so that
 exogenous capacity constraints do not interfere with the gamma optimisation.
 
+Fits use 200 iterations. Every iteration proposes all eligible regions,
+accepts complete regional gamma vectors, and re-evaluates the combined solution.
+Both temperature and proposal step size decay by 0.99 per iteration.
+Gamma proposals are not shifted towards a zero regional mean; the explicit
+gamma penalty in the objective provides regularisation.
+
 The data gets saved into the Inputs folder, and needs to be manually copied into the Masterfiles (to be further automated when data structures are finalised.)
 
 """
@@ -17,6 +23,7 @@ The data gets saved into the Inputs folder, and needs to be manually copied into
 # Third party imports
 import numpy as np
 import os
+from copy import deepcopy
 from pathlib import Path
 
 # Go two levels up: Support → ftt_source → repo root
@@ -24,6 +31,7 @@ repo_root = Path(__file__).resolve().parents[2]
 os.chdir(repo_root)
 
 from ftt_source import model_class
+from ftt_source.Power.ftt_p_lcoe import get_lcoe
 
 
 # %%
@@ -61,10 +69,15 @@ def set_timeline(model, modules_to_assess):
     
     return np.arange(2010, max_end)
 
-def initialise_state(model):
-    '''Initialise automation variables and run the model for the first time'''
+def initialise_state(model, power_history=None):
+    """Initialise fitting state, optionally saving history for a Power-only fit.
+
+    Rebuild the history after any change to model inputs or historical cutoffs.
+    """
     
     scenario = 'S0'
+    if power_history is not None:
+        power_history.clear()
 
     # Create maps from model to specific variable name
     maps = get_model_maps(model)
@@ -134,10 +147,17 @@ def initialise_state(model):
             state[mod]["roc_diff"], state[mod]["hist_share_avg"] = compute_roc_logit(state, model, mod)
             state[mod]["score"] = compute_scores(state, mod)
 
+        if power_history is not None and year == model.histend['MEWG']:
+            power_history['year_index'] = year_index
+            power_history['variables'] = {
+                var: values.copy() for var, values in model.variables.items()
+            }
+            power_history['shares'] = state['FTT-P'][share_vars['FTT-P']][:, :, :year_index + 1].copy()
+
     return state
 # %%
-def run_model(state, model):
-    '''Run the model with new gamma values'''
+def run_model(state, model, power_history=None):
+    """Evaluate gammas, optionally reusing history from initialise_state."""
     scenario = 'S0'
 
     # Identify the model vars needed
@@ -155,8 +175,20 @@ def run_model(state, model):
             state[mod]['gamma']
         )
 
-    # Loop through timeline
-    for year_index, year in enumerate(model.timeline):
+    start_index = 0
+    if power_history is not None:
+        # Only costs depend on gamma during Power's historical period.
+        model.variables = {
+            var: values.copy() for var, values in power_history['variables'].items()
+        }
+        model.variables[cost_vars['FTT-P']][:, :, gamma_inds['FTT-P']] = state['FTT-P']['gamma']
+        model.variables = get_lcoe(model.variables, model.titles, model.power_settings['gamma_mode'])
+        start_index = power_history['year_index'] + 1
+        state['FTT-P'][share_vars['FTT-P']][:, :, :start_index] = power_history['shares']
+
+    # Keep original year indices when resuming from the historical boundary.
+    for year_index in range(start_index, len(model.timeline)):
+        year = model.timeline[year_index]
     
         # Solve the model for each year
         model.variables, model.lags = model.solve_year(year, year_index, scenario)
@@ -183,7 +215,7 @@ def compute_roc(state, share_vars, mod):
     
     return roc
 
-def compute_roc_logit(state, model, mod, epsilon=1e-6, sim_window=5, max_hist_window=12):
+def compute_roc_logit(state, model, mod, epsilon=1e-6, sim_window=5):
     """
     Computes the difference in logit-share trend slopes across the histend boundary.
 
@@ -194,14 +226,8 @@ def compute_roc_logit(state, model, mod, epsilon=1e-6, sim_window=5, max_hist_wi
       - New/emerging technologies: logit(epsilon) is a large negative constant,
         so its OLS slope is zero (correctly: "not growing yet").
 
-    Historical window is chosen adaptively (sim_window..max_hist_window years) by
-    selecting the window size that minimises the standard error of the OLS slope.
-    This handles high-variability technologies (e.g. wind, where interannual
-    resource variation can make a short window unrepresentative of the real trend)
-    without penalising fast-changing technologies that genuinely need a short window.
-
-    The simulation window is fixed at sim_window years — FTT output is smooth so
-    there is no benefit to adaptive windowing on that side.
+    Both slopes use fixed sim_window-year windows (five years by default).
+    Both trend windows include the last historical year as their shared boundary.
 
     FTT-Tr uses TDA1, a per-country variable for the last year of historical
     share data, so the boundary index is looked up per region.
@@ -225,30 +251,6 @@ def compute_roc_logit(state, model, mod, epsilon=1e-6, sim_window=5, max_hist_wi
         ss = np.dot(t, t)
         return np.sum((ls_window - ls_window.mean(axis=-1, keepdims=True)) * t, axis=-1) / ss
 
-    def ols_slope_adaptive(ls_max_window, min_w):
-        """
-        Try trailing windows of size min_w..ls_max_window.shape[-1] and return
-        the slope whose standard error is smallest. Vectorised over all leading
-        dimensions (..., max_w).
-        """
-        max_w = ls_max_window.shape[-1]
-        best_slope = None
-        best_se    = None
-        for w in range(min_w, max_w + 1):
-            data = ls_max_window[..., -w:]
-            t = np.arange(w, dtype=float) - (w - 1) / 2.0
-            ss = np.dot(t, t)
-            slope  = np.sum((data - data.mean(axis=-1, keepdims=True)) * t, axis=-1) / ss
-            resid  = data - (slope[..., np.newaxis] * t + data.mean(axis=-1, keepdims=True))
-            se     = np.sqrt(np.mean(resid ** 2, axis=-1) / ss)
-            if best_slope is None:
-                best_slope, best_se = slope, se
-            else:
-                pick_new   = se < best_se
-                best_slope = np.where(pick_new, slope, best_slope)
-                best_se    = np.where(pick_new, se,    best_se)
-        return best_slope
-
     if mod == 'FTT-Tr':
         # Per-country boundary: TDA1 records the last historical year per region
         hist_end_years = model.input['S0']['TDA1'].astype(int)
@@ -257,16 +259,18 @@ def compute_roc_logit(state, model, mod, epsilon=1e-6, sim_window=5, max_hist_wi
         avg_share_hist = np.zeros((N_regions, N_techs))
         for r in range(N_regions):
             mid_r  = np.where(timeline == hist_end_years[r])[0][0]
-            avail  = min(max_hist_window, mid_r)
-            slope_hist[r]     = ols_slope_adaptive(logit_shares[r, :, mid_r-avail:mid_r], sim_window)
+            avail  = min(sim_window, mid_r)
+            hist_start = max(0, mid_r + 1 - sim_window)
+            slope_hist[r]     = ols_slope_fixed(logit_shares[r, :, hist_start:mid_r+1])
             slope_sim[r]      = ols_slope_fixed(logit_shares[r, :, mid_r:mid_r+sim_window])
             avg_share_hist[r] = np.mean(shares[r, :, mid_r-avail:mid_r+1], axis=-1)
     else:
         # Uniform boundary for all regions
         hist_end_year = model.histend[histend_vars[mod]]
         mid   = np.where(timeline == hist_end_year)[0][0]
-        avail = min(max_hist_window, mid)
-        slope_hist     = ols_slope_adaptive(logit_shares[:, :, mid-avail:mid], sim_window)
+        avail = min(sim_window, mid)
+        hist_start = max(0, mid + 1 - sim_window)
+        slope_hist     = ols_slope_fixed(logit_shares[:, :, hist_start:mid+1])
         slope_sim      = ols_slope_fixed(logit_shares[:, :, mid:mid+sim_window])
         avg_share_hist = np.mean(shares[:, :, mid-avail:mid+1], axis=-1)
 
@@ -281,36 +285,23 @@ def compute_roc_logit(state, model, mod, epsilon=1e-6, sim_window=5, max_hist_wi
 
 
 def adjust_gamma_values_simulated_annealing(state, mod, it):
-    """Randomly choose delta gamma for each model version, using a standard deviation with 
-    an adjustable standard deviation."""
-       
-    # Get model vars needed, this needs doing for every iter so not great
-    gamma = state[mod]['gamma']
-    
-    roc_diff = state[mod]["roc_diff"]
-    
-    # Step size is a function of the number of iterations
-    step_size = starting_step_size * decay_rate_steps ** it
-    
-    # Generate a candidate step
-    delta_gamma = np.random.normal(0, step_size, size=gamma.shape)
+    """Propose gammas for every eligible region, guided by historical trends."""
+    regions = np.flatnonzero(
+        np.any(state[mod]['hist_share_avg'] > 1e-6, axis=1)
+    )
+    if regions.size == 0:
+        raise ValueError(f"No historical shares available for gamma fitting: {mod}")
 
-    # Propose a new gamma solution
-    gamma = gamma + delta_gamma
-    
-    # Set gamma to zero if the roc is zero (usually as shares are zero)
-    gamma = np.where(roc_diff == 0, 0, gamma)
-    gamma = np.clip(gamma, -1, 1)  # Ensure gamma values between -1 and 1
-    
-    # Tweak values towards zero, so we don't have highly negative or positive averages
-    non_zero_total = (roc_diff != 0).sum(axis=1)
-    sum_gamma = gamma.sum(axis=1)
-    country_averages = np.divide(sum_gamma, non_zero_total, out=np.zeros_like(sum_gamma),
-                                 where=non_zero_total !=0)[:, np.newaxis] * np.ones_like(gamma)
-    
-    gamma = np.where(roc_diff !=0, gamma - 0.05 * country_averages, 0)  
-    state[mod]['gamma'] = gamma
-
+    step = starting_step_size * decay_rate_steps ** it
+    for region in regions:
+        active = state[mod]['hist_share_avg'][region] > 1e-6
+        noise = np.random.normal(0, step, size=state[mod]['gamma'].shape[1])
+        difference = state[mod]['roc_diff'][region]
+        delta = 0.5 * noise + 0.5 * step * np.sign(difference)
+        gamma = state[mod]['gamma'][region].copy()
+        gamma[active] += delta[active]
+        gamma[~active] = 0
+        state[mod]['gamma'][region] = np.clip(gamma, -1, 1)
     return state
 
 def compute_scores(state, mod):
@@ -344,38 +335,21 @@ def compute_scores(state, mod):
     return combined
 
 
-def accept_or_reject_gamma_changes(state, mod, it, T0):
-    
-    '''
-    Adjust the gamma values based on regulated simulated annealing. 
-    
-    That is: penalise gamma values away from 0, accept some random changes
-    to avoid getting in local minima as well'
-    '''
-        
-    # Cool down the temperature
-    T = T0 * cooling_rate**it
-    
-    gamma = state[mod]['gamma']
-    gamma_lag = state[mod]['gamma_lag']
-    score = state[mod]['score']
-    score_lag = state[mod]['score_lag']
+def get_mean_score(state, modules, score_key='score'):
+    """Average module objectives without weighting by the number of technologies."""
+    score = np.mean([np.mean(state[mod][score_key]) for mod in modules])
+    if not np.isfinite(score):
+        raise ValueError("Nonfinite gamma calibration objective")
+    return float(score)
 
-    # Element-wise acceptance condition
-    acceptance_mask = (score > score_lag) | (
-        np.log(np.random.rand(*score.shape)) < (score - score_lag) / T
-    )
 
-    # Go back to old gamma/score values when values not accepted
-    gamma[~acceptance_mask] = gamma_lag[~acceptance_mask]
-    state[mod]['gamma'] = gamma
-    nonzero_mask = (score != 0) & (score_lag != 0)
-    state[mod]['acceptance_rate'] = np.sum(acceptance_mask[nonzero_mask]) / acceptance_mask[nonzero_mask].size
-    
-    if it%50 == 0:
-        print(f"At {it} it, the acceptance rate is {state[mod]['acceptance_rate']:.3f} at T {T:.5f}")
-        
-    return state 
+def accept_or_reject_gamma_changes(state, mod, iteration, T0):
+    """Accept or reject each region's complete gamma proposal."""
+    change = np.mean(state[mod]['score'] - state[mod]['score_lag'], axis=1)
+    temperature = T0 * cooling_rate**iteration
+    if temperature <= 0:
+        return change >= 0
+    return (change >= 0) | (np.log(np.random.random(change.shape)) < change / temperature)
 
 
 def set_initial_temperature(state, model, mod):
@@ -386,10 +360,9 @@ def set_initial_temperature(state, model, mod):
     score = state[mod]['score']
     score_lag = state[mod]['score_lag']
     
-    # Rule of thumb is to divide by 5. Ignoring non-zero values
-    non_zero_mask = (score != 0) & (score_lag != 0)
-    
-    T0 = np.mean(np.abs(score[non_zero_mask] - score_lag[non_zero_mask])) / 5
+    active_regions = np.any(state[mod]['hist_share_avg'] > 1e-6, axis=1)
+    differences = np.abs(np.mean(score - score_lag, axis=1))
+    T0 = np.mean(differences[active_regions]) / 5 if active_regions.any() else 0
     
     if T0 == 0 or np.isnan(T0):
         raise ValueError(f'T0 is {T0}. Is the module {mod} included in the settings.ini file?')
@@ -397,115 +370,65 @@ def set_initial_temperature(state, model, mod):
     return T0 
 
 
-def check_convergence(gamma, gamma_lag, mod, it, max_it, already_converged):
-    '''Return true if gamma values no longer changing much, or if max_it is reached'''
-    mask = (gamma != 0) & (gamma_lag != 0)
-    converged = already_converged
-    gamma_change = np.average(np.absolute(gamma[mask] - gamma_lag[mask]))
-    
-    if gamma_change < convergence_threshold and not already_converged:
-        print(f"Convergence {mod} reached at iter {it}, little change in gamma values since last iteration")
-        converged = True
-        
-    elif it >= max_it - 1:
-        print(f"Maximum iterations reached at iter {it}. Gammas {mod} still changing by {gamma_change:.4f} on average")
-        converged = True
-    
-    return converged
-
- 
-def get_median_score(scores):
-    nonzero = (scores != 0)
-    median_score = np.median(scores[nonzero])
-    return median_score
-
 # %%
 def gamma_auto(model):
-    '''Run the iterative script. First call initialise_state and then
-    run the simulated annealing script over all the models. 
-    '''
-    
-    # Initialise state
-    state = initialise_state(model)
+    """Search a fixed iteration budget and return the best evaluated full solution.
+
+    Zero gammas are included as the baseline. Small movements or rejected
+    proposals are not evidence of convergence.
+    """
+    power_only = (
+        modules_to_assess == ['FTT-P']
+        and [mod.strip() for mod in model.ftt_modules.split(',')] == ['FTT-P']
+    )
+    power_history = {} if power_only else None
+    state = initialise_state(model, power_history)
     run_history = {}
-    
     for mod in modules_to_assess:
         run_history[mod] = {}
-        
         N_regions = len(model.titles['RTI_short'])
         N_techs = state[mod]['gamma'].shape[1]
-        
         run_history[mod]['gamma'] = np.zeros((total_runs, N_regions, N_techs))
         run_history[mod]['score'] = np.zeros((total_runs, N_regions, N_techs))
-    
+
     for run in range(total_runs):
-         
         if run > 0:
-            # Initialising automation vars
-            state = initialise_state(model) 
-        
-        # Break when all models have reached convergence
-        convergence = [False] * len(modules_to_assess)
-        
-        # Computer after first iteration.
-        T0 = [0.001] * len(modules_to_assess)
- 
-        # Iterative loop for gamma convergence
+            state = initialise_state(model, power_history)
+        best_state = deepcopy(state)
+        best_score = get_mean_score(state, modules_to_assess)
+        temperature = 0.001
+        accepted_counts = {
+            mod: np.zeros(state[mod]['gamma'].shape[0], dtype=int)
+            for mod in modules_to_assess
+        }
         for it in range(max_it):
-                        
-            # 1. Save the lagged vars, and find new gamma values to try
+            previous_state = deepcopy(state)
             for mod in modules_to_assess:
-                
-                if it%50 == 0: # Print median score every 25 iterations
-                    print(f"Median score {mod} at {it}: {get_median_score(state[mod]['score']):.3f}")
-                    print(f"Mean roc_diff {mod} at {it}: {np.mean(state[mod]['roc_diff']):.4f}")
-                    print(f"Mean gamma {mod} at {it}: {np.mean(abs(state[mod]['gamma'])):.4f}")
-
-                
-                # Save previous gamma and roc values
-                state[mod]['gamma_lag'][:, :] = state[mod]['gamma'][:, :]
-                state[mod]["score_lag"][:, :] = state[mod]["score"][:, :]
-                
-                # Update gamma values semi-randomly
+                state[mod]['gamma_lag'] = state[mod]['gamma'].copy()
+                state[mod]['score_lag'] = state[mod]['score'].copy()
                 state = adjust_gamma_values_simulated_annealing(state, mod, it)
-                
+            state = run_model(state, model, power_history)
+            if it == 0:
+                temperature = np.mean([
+                    set_initial_temperature(state, model, mod) for mod in modules_to_assess
+                ])
+            for mod in modules_to_assess:
+                accepted = accept_or_reject_gamma_changes(state, mod, it, temperature)
+                accepted_counts[mod] += accepted
+                state[mod]['gamma'][~accepted] = previous_state[mod]['gamma'][~accepted]
+            state = run_model(state, model, power_history)
+            score = get_mean_score(state, modules_to_assess)
+            if score > best_score:
+                best_state, best_score = deepcopy(state), score
+            if it % 50 == 0:
+                print(f"Run {run}, iteration {it}: score {score:.6f}, best {best_score:.6f}")
 
-            # 2. Run the model, update vars of interest
-            state = run_model(state, model)
-            
 
-            # 3. Save vars, accept and reject new gammas, and check convergence
-            for n_mod, mod in enumerate(modules_to_assess):
-                
-                # Inside the for mod in modules_to_assess loop:
-                state[mod]['roc_diff'], _ = compute_roc_logit(state, model, mod)
-                state[mod]['score'] = compute_scores(state, mod)
-                state = accept_or_reject_gamma_changes(state, mod, it, T0[n_mod])
-                
-                if it == 0:
-                    # Update initial temperature, based on differences in initial scores
-                    T0[n_mod] = set_initial_temperature(state, model, mod)
-                
-                # Check for convergence each iteration and module loop
-                gamma = state[mod]['gamma']
-                gamma_lag = state[mod]['gamma_lag']
-                
-                convergence[n_mod] = check_convergence(gamma, gamma_lag, mod, it, max_it, convergence[n_mod])
-                
-                if convergence[n_mod]:
-                    run_history[mod]['gamma'][run] = gamma
-                    run_history[mod]['score'][run] = state[mod]['score']
-            
-            # 4. Re-run model with accepted gamma values, updating vars of interest
-            state = run_model(state, model)
-            
-                
-            if np.all(convergence):
-                for mod in modules_to_assess:
-                    print(f"Mean roc_diff {mod} at final {it}: {np.mean(state[mod]['roc_diff']):.4f}")
-                break
-            
-
+        state = run_model(best_state, model, power_history)
+        for mod in modules_to_assess:
+            run_history[mod]['gamma'][run] = state[mod]['gamma']
+            run_history[mod]['score'][run] = state[mod]['score']
+        print(f"Run {run}: completed {max_it} iterations, best score {best_score:.6f}")
     return state, run_history
 #%%
 if __name__ == "__main__":
@@ -517,39 +440,37 @@ if __name__ == "__main__":
 
     # %% Run combined function
 
-    # Little difference between runs typically: 2 runs to be safe. 
-    total_runs = 2
+    total_runs = 1
     max_it = 200
     lambda_reg = 0.05  # Regularisation strength
     starting_step_size = 0.3
-    decay_rate_steps = 0.96 
-    cooling_rate = 0.94 # Quite substantial cooling
-    convergence_threshold = 0.0010
+    decay_rate_steps = 0.99
+    cooling_rate = 0.99  # Temperature multiplier per iteration
     global_weight = 0.5
 
     state, run_history = gamma_auto(model)
 
-def select_best_gamma_values(run_history, modules_to_assess):
-    '''For each country and mod, select the run with the best average score'''
-    
+def select_best_gamma_values(run_history, modules_to_assess, state, model):
+    """Mix final regional winners, then evaluate their actual combined scores."""
     for mod in modules_to_assess:
-        avg_score = np.average(run_history[mod]['score'], axis=2)
-        best_runs = np.argmax(avg_score, axis=0)  # shape: (regions,)
-        n_regions = len(best_runs)
-        region_idx = np.arange(n_regions)
-        
-        # Vectorized selection: gamma[best_runs[r], r, :] for all r
-        run_history[mod]['best gamma'] = run_history[mod]['gamma'][best_runs, region_idx, :]
-        run_history[mod]['best score'] = run_history[mod]['score'][best_runs, region_idx, :]
-        
+        scores = np.mean(run_history[mod]['score'], axis=2)
+        if not np.isfinite(scores).all():
+            raise ValueError("Nonfinite saved gamma calibration scores")
+        best_runs = np.argmax(scores, axis=0)
+        regions = np.arange(scores.shape[1])
+        state[mod]['gamma'] = run_history[mod]['gamma'][best_runs, regions].copy()
+    state = run_model(state, model)
+    for mod in modules_to_assess:
+        run_history[mod]['best gamma'] = state[mod]['gamma'].copy()
+        run_history[mod]['best score'] = state[mod]['score'].copy()
     return run_history
 
 
 if __name__ == "__main__":
-    run_history = select_best_gamma_values(run_history, modules_to_assess)
+    run_history = select_best_gamma_values(run_history, modules_to_assess, state, model)
 
     for mod in modules_to_assess:
-        print(f"Median best score {mod}: {get_median_score(run_history[mod]['best score']):.3f}")   
+        print(f"Mean best score {mod}: {np.mean(run_history[mod]['best score']):.3f}")
 
 
 

@@ -52,58 +52,7 @@ def get_wind_solar_indices(titles):
     csp_idx = t2ti.index(df.loc['csp', 'T2TI'].strip()) if 'csp' in df.index else None
     return {'wind': wind_indices, 'solar': solar_idx, 'csp': csp_idx}
 
-# %% rldc function
-# -----------------------------------------------------------------------------
-# -------------------------- RLDC calcultion ------------------------------
-# -----------------------------------------------------------------------------
-def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
-         wind_solar_indices, sector_coupling=True):
-    """
-    Calculate RLDCs.
-
-    The function calculates the RLDCs and returns load band heights, curtailment,
-    and storage information, including storage costs and marginal costs
-    for wind and solar.
-
-    Parameters
-    -----------
-    data: dictionary of NumPy arrays
-        Model variables for the current year
-    time_lag: dictionary
-        time_lag is the same, but with data for last year.
-    t: int
-        Current iteration timestep within the year.
-    titles: dictionary
-        Titles is a container of all permissible dimension titles of the model.
-
-    Returns
-    ----------
-    data: dictionary
-    Updated variables are MCRT (curtailment), MCTG (gross curtailment per tech),
-    MKLB (capacity by load band),
-    Four categories of storage costs (long-term vs short-term, normal vs marginal)
-
-
-    """
-
-    wind_indices = wind_solar_indices['wind']
-    solar_idx = wind_solar_indices['solar']
-    csp_idx = wind_solar_indices['csp']
-
-    has_lat_input = 'LAT' in data and np.any(np.abs(data['LAT']) > 0)
-    if not has_lat_input:
-        raise ValueError("LAT input is required (missing or all-zero in data['LAT']).")
-    latitude = data['LAT']
-    seasonality_index = latitude / 60  # Used to divide the capacity constraint between long and short-term storage needs
-    seasonality_index = np.minimum(seasonality_index, 1.0)
-
-    # Mapping of RTI world regions to 8 available RLDC regions:
-    # 0 = Europe, 1 = Latin America, 2 = India, 3 = USA, 4 = Japan, 5 = MENA, 6 = SSA, 7 = China
-    has_rldc_map_input = 'RLDCMAP' in data and np.any(np.abs(data['RLDCMAP']) > 0)
-    if not has_rldc_map_input:
-        raise ValueError("RLDCMAP input is required (missing or all-zero in data['RLDCMAP']).")
-    rldc_regmap = data['RLDCMAP'].astype(np.int64)
-
+def _make_rldc_coefficients():
     # Define matrices with polynomial coefficients for 8 RLDC regions
     # 10 input parameters (shares of generation of wind and solar in a
     # polynomial 1 + Sw + Ss + Sw^2 + Sw*Ss + Ss^2 + Sw^3 + Sw^2*Ss + Sw*Ss^2 + Ss^3)
@@ -207,6 +156,64 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
                              [0.252,-0.226,-0.066, 0.471,-0.200, 0.349,-0.489, 0.339],
                              [0.191,-0.806,-0.434,-0.023,-0.491,-0.174,-0.291, 0.005]])
 
+    return rldc_coeff
+
+
+RLDC_COEFFICIENTS = _make_rldc_coefficients()
+
+
+# %% rldc function
+# -----------------------------------------------------------------------------
+# -------------------------- RLDC calcultion ------------------------------
+# -----------------------------------------------------------------------------
+def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
+         wind_solar_indices, sector_coupling=True):
+    """
+    Calculate RLDCs.
+
+    The function calculates the RLDCs and returns load band heights, curtailment,
+    and storage information, including storage costs and marginal costs
+    for wind and solar.
+
+    Parameters
+    -----------
+    data: dictionary of NumPy arrays
+        Model variables for the current year
+    time_lag: dictionary
+        time_lag is the same, but with data for last year.
+    t: int
+        Current iteration timestep within the year.
+    titles: dictionary
+        Titles is a container of all permissible dimension titles of the model.
+
+    Returns
+    ----------
+    data: dictionary
+    Updated variables are MCRT (curtailment), MCTG (gross curtailment per tech),
+    MKLB (capacity by load band),
+    Four categories of storage costs (long-term vs short-term, normal vs marginal)
+
+
+    """
+
+    wind_indices = wind_solar_indices['wind']
+    solar_idx = wind_solar_indices['solar']
+    csp_idx = wind_solar_indices['csp']
+
+    has_lat_input = 'LAT' in data and np.any(np.abs(data['LAT']) > 0)
+    if not has_lat_input:
+        raise ValueError("LAT input is required (missing or all-zero in data['LAT']).")
+    latitude = data['LAT']
+    seasonality_index = latitude / 60  # Used to divide the capacity constraint between long and short-term storage needs
+    seasonality_index = np.minimum(seasonality_index, 1.0)
+
+    # Mapping of RTI world regions to 8 available RLDC regions:
+    # 0 = Europe, 1 = Latin America, 2 = India, 3 = USA, 4 = Japan, 5 = MENA, 6 = SSA, 7 = China
+    has_rldc_map_input = 'RLDCMAP' in data and np.any(np.abs(data['RLDCMAP']) > 0)
+    if not has_rldc_map_input:
+        raise ValueError("RLDCMAP input is required (missing or all-zero in data['RLDCMAP']).")
+    rldc_regmap = data['RLDCMAP'].astype(np.int64)
+
     # Electricity demand (!= same as supply!)
     e_dem = MEWDt / 3.6 * 1000
 
@@ -264,7 +271,6 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
     vre_powers_split_wind = vre_powers_split_wind.transpose()
 
     # Initialise the ratio needed to determine the split responsibilities
-    ratio = np.ones(len(titles["RTI"]))
     ratio_ls = np.ones(len(titles["RTI"]))
     ratio_ss = np.ones(len(titles["RTI"]))
     curt_w = np.zeros(len(titles["RTI"]))
@@ -288,6 +294,39 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
     vre_weighted_load_factor_by_region = np.sum(Svar * data['MEWS'] * data['MEWL'], axis=1)
     storage_allocation_by_region = np.rint(data['MSAL'])
 
+    # RLDC polynomial results for each region and wind/solar configuration.
+    region_coefficients = RLDC_COEFFICIENTS[rldc_regmap]
+    rldc_prod_all = np.matmul(vre_powers[:, None, :], region_coefficients)[:, 0, :]
+    rldc_prod_wind_all = np.matmul(vre_powers_wind[:, None, :], region_coefficients)[:, 0, :]
+    rldc_prod_solar_all = np.matmul(vre_powers_solar[:, None, :], region_coefficients)[:, 0, :]
+    rldc_prod_split_wind_all = np.matmul(vre_powers_split_wind[:, None, :], region_coefficients)[:, 0, :]
+    rldc_prod_split_sol_all = np.matmul(vre_powers_split_sol[:, None, :], region_coefficients)[:, 0, :]
+
+    # Split curtailment and short-term storage between wind and solar.
+    total_curtailment = np.maximum(rldc_prod_all[:, 0], 1e-3)
+    wind_curtailment = np.maximum(rldc_prod_split_wind_all[:, 0], 1e-3)
+    solar_curtailment = np.maximum(rldc_prod_split_sol_all[:, 0], 1e-3)
+    ratio = np.sqrt(wind_curtailment / solar_curtailment *
+                    np.maximum(total_curtailment - solar_curtailment, 1e-3) /
+                    np.maximum(total_curtailment - wind_curtailment, 1e-3))
+
+    split_storage = storage_allocation_by_region == 5
+    total_storage = np.maximum(rldc_prod_all[split_storage, 1], 1e-3)
+    wind_storage = np.maximum(rldc_prod_split_wind_all[split_storage, 1], 1e-3)
+    solar_storage = np.maximum(rldc_prod_split_sol_all[split_storage, 1], 1e-3)
+    ratio_ss[split_storage] = np.sqrt(
+        wind_storage / solar_storage *
+        np.maximum(total_storage - solar_storage, 1e-3) /
+        np.maximum(total_storage - wind_storage, 1e-3))
+
+    # Capacity factors by load band; the intermittent factor varies by region.
+    CFLB = np.ones(len(titles['LBTI']))
+    CFLB[0] = 7500.0 / 8766.0       # Baseload CF
+    CFLB[1] = 4400.0 / 8766.0       # Lower mid-load CF
+    CFLB[2] = 2200.0 / 8766.0       # Upper mid-load CF
+    CFLB[3] = 700.0 / 8766.0        # Peak load CF
+    CFLB[4] = 80.0 / 8766.0         # Backup reserve CF
+
     for r in range(len(titles['RTI'])):
         storage_allocation = storage_allocation_by_region[r]
         regional_generation = generation_by_region[r]
@@ -298,19 +337,13 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         # Multidimensional polynomial from Ueckerdt et al. (2017)
         # Gives [Curt, Ustor, CostStor, H4, H3, H3, H1, Hp]
         # 8 output results (Curtailment, storage capacity, storage costs, 5 load band heights in order H4, H3, H2, H1, Hp)
-        rldc_prod = np.dot(vre_powers[r], rldc_coeff[rldc_regmap[r]])
+        rldc_prod = rldc_prod_all[r]
         # RLDC parameters due to slightly more wind or solar
-        rldc_prod_wind = np.dot(vre_powers_wind[r], rldc_coeff[rldc_regmap[r]])
-        rldc_prod_solar = np.dot(vre_powers_solar[r], rldc_coeff[rldc_regmap[r]])
+        rldc_prod_wind = rldc_prod_wind_all[r]
+        rldc_prod_solar = rldc_prod_solar_all[r]
         # RLDC parameters due to exclusively wind or solar
-        rldc_prod_split_wind = np.dot(vre_powers_split_wind[r], rldc_coeff[rldc_regmap[r]])
-        rldc_prod_split_sol = np.dot(vre_powers_split_sol[r], rldc_coeff[rldc_regmap[r]])
-
-        # Estimate geometric mean of the ratio based on wind/sol excl. and the ratio of marg. wind/sol
-        ratio[r] = np.sqrt(feqs(rldc_prod_split_wind[0]) / feqs(rldc_prod_split_sol[0]) *
-                             feqs(feqs(rldc_prod[0]) - feqs(rldc_prod_split_sol[0])) /
-                             feqs(feqs(rldc_prod[0]) - feqs(rldc_prod_split_wind[0])))
-
+        rldc_prod_split_wind = rldc_prod_split_wind_all[r]
+        rldc_prod_split_sol = rldc_prod_split_sol_all[r]
 
         # Estimate general curtailment rate and the splits for wind and solar
         data['MCRT'][r] = rldc_prod[0]
@@ -342,13 +375,6 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         else:
             CFvar = 1.0
 
-        # Capacity factors by load band (load bands are defined by these)
-        CFLB = np.ones(len(titles['LBTI']))
-        CFLB[0] = 7500.0 / 8766.0       # Baseload CF
-        CFLB[1] = 4400.0 / 8766.0       # Lower mid-load CF
-        CFLB[2] = 2200.0 / 8766.0       # Upper mid-load CF
-        CFLB[3] = 700.0 / 8766.0        # Peak load CF
-        CFLB[4] = 80.0 / 8766.0         # Backup reserve CF
         CFLB[5] = CFvar               # Intermittent CF
         # Capacity per load band (normalised so that total MGLB == 1, usually total MKLB > 1)
         # Correction: Load-bands relate to load delivered by non-VRE load, i.e. capacity.
@@ -532,10 +558,6 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
         # Split responsibilities for short-term storage (where applicable)
         # NEW: Use ratio ((a/b)*((c-b)/(c-a)))^(1/2)
         if storage_allocation == 5:
-
-            ratio_ss[r] = np.sqrt(feqs(rldc_prod_split_wind[1]) / feqs(rldc_prod_split_sol[1]) *
-                                   feqs(feqs(rldc_prod[1]) -feqs(rldc_prod_split_sol[1])) /
-                                   feqs(feqs(rldc_prod[1]) - feqs(rldc_prod_split_wind[1])))
 
             # Apply ratios to split the storage costs
             SSw = (Sw[r] + Ss[r]) / feqs( (Sw[r] + Ss[r]/ratio_ss[r]) )

@@ -273,21 +273,25 @@ def marginal_costs_nonrenewables(MEPD, RERY, MPTR, BCSC, HistC, MRCL, MERC, dt,
             count = count + 1
         
         # Remove used resources from the regional histograms (uranium, oil, coal and gas only)
+        extraction_fraction_by_cost = (
+            0.5 - 0.5 * np.tanh(const * (HistC[j, :] - P[j]) / P[j])
+        )
         BCSC[:, j, 4:] = BCSC[:, j, 4:] - (
             MPTR[:, j, None] * BCSC[:, j, 4:]
-            * (0.5 - 0.5 * np.tanh(const * (HistC[j, :] - P[j]) / P[j]))
+            * extraction_fraction_by_cost
         ) * dt
         RERY[:, j] = np.sum((MPTR[:, j, None] * BCSC[:, j, 4:]
-                                * (0.5 - 0.5 * np.tanh(const * (HistC[j, :] - P[j]) /  P[j]))) * dC)
+                                * extraction_fraction_by_cost) * dC)
 
         # Write back new marginal cost values (same value for all regions)
         MERC[:, j] = P[j]
         
         # How much non-renewable resources are left in the cost curves
         HistCSUM = np.sum(HistC, axis=1)
-        MRED[:, j] = MRED[:, j] + np.sum(BCSC[:, j, 4:], axis=1) * (
+        remaining_resources = np.sum(BCSC[:, j, 4:], axis=1)
+        MRED[:, j] = MRED[:, j] + remaining_resources * (
                     BCSC[:, j, 2] - BCSC[:, j, 1])/(BCSC[:, j, 3] - 1)
-        MRES[:, j] = MRES[:, j] + np.sum(BCSC[:, j, 4:], axis=1) * (
+        MRES[:, j] = MRES[:, j] + remaining_resources * (
                     BCSC[:, j, 2] - BCSC[:, j, 1])/(BCSC[:, j, 3] - 1) * (0.5 - 0.5 * np.tanh(1.25 * 2 * (HistCSUM[j] - P[j]) / P[j]))
 
 
@@ -361,7 +365,6 @@ def update_capacity_factors(BCET, BCSC, MEWL, MERC, MEPD, tech_to_resource,
         MEWL[:, j] = MEWL[:, source_idx] * multiplier
 
     return BCET, MEWL, MERC
-
 
 def update_investment_cost(BCET, BCSC, CSC_Q, MEPD, MERC, tech_to_resource, investment_type_mask):
     '''Increasing investment term type of limit, for technologies such as
