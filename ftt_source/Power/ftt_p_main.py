@@ -380,7 +380,11 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         annual_resource_demand = np.zeros_like(data['MEPD'])
         annual_resource_supply = np.zeros_like(data['RERY'])
         annual_demand = data['MEWDX'][:, elec_idx]
-        step_change = (annual_demand - time_lag['MEWDX'][:, elec_idx]) / no_it
+        # Step change constrained to prevent negative demand
+        step_change = np.maximum(
+            (annual_demand - time_lag['MEWDX'][:, elec_idx]) / no_it,
+            -annual_demand / (no_it - 1)
+        )
 
         
         # =====================================================================
