@@ -353,7 +353,7 @@ def solve(data, time_lag, titles, histend, year, domain, power_settings):
         data_dt = {}
 
         # Keep the derating calibrated in the last historical year
-        data['MDRT'] = time_lag['MDRT'].copy()
+        data['MDRT'] = np.where(time_lag['MDRT'] > 0.0, time_lag['MDRT'], 1.0)
 
         # First, fill the time loop variables with the their lagged equivalents
         vars_to_copy = get_domain_vars_to_copy(time_lag, domain, 'FTT-P')
