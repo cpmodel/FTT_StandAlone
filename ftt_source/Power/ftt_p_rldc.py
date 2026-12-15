@@ -38,6 +38,15 @@ def feqs(a):
     return max(a, 1e-3)
 
 
+def _smooth_cap_share(share, knee=0.9, cap=1.0):
+    """Smoothly saturate RLDC VRE shares above the calibration knee."""
+    if cap <= knee:
+        raise ValueError("cap must be greater than knee")
+    share = np.asarray(share, dtype=float)
+    excess = np.maximum(share - knee, 0.0)
+    return np.where(share > knee, knee + (cap - knee) * (1.0 - np.exp(-excess / (cap - knee))), share)
+
+
 def get_wind_solar_indices(titles):
     """Load wind/solar/CSP technology indices from T2TI_roles.csv.
 
@@ -223,13 +232,14 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
 
 
     # Gross (pre-curtailment) wind and solar shares for all regions
-    Sw = divide(np.sum(data['MEWG'][:, wind_indices] / (1 - data_dt['MCTN'][:, wind_indices]), axis=1),
-                   e_dem[:])
-    Ss = divide(data['MEWG'][:, solar_idx] / (1 - data_dt["MCTN"][:, solar_idx]),
-                   e_dem[:])
+    raw_Sw = divide(np.sum(data['MEWG'][:, wind_indices] / (1 - data_dt['MCTN'][:, wind_indices]), axis=1),
+                    e_dem[:])
+    raw_Ss = divide(data['MEWG'][:, solar_idx] / (1 - data_dt["MCTN"][:, solar_idx]),
+                    e_dem[:])
 
-    Sw = np.minimum(1.3, Sw)   # Only calibrated until roughly 120%, odd behaviour above
-    Ss = np.minimum(1.3, Ss)   # Only calibrated until roughly 120%, odd behaviour above
+    Sw = _smooth_cap_share(raw_Sw)
+    Ss = _smooth_cap_share(raw_Ss)
+
 
     # Format matrix including Sw and Ss powers and cross terms
     # template: [1 Sw Ss Sw^2 Sw*Ss Ss^2 Sw^3 Sw^2*Ss Sw*Ss^2 Ss^3]
@@ -253,12 +263,12 @@ def rldc(data, MEWDt, time_lag, data_dt, year, t, titles, histend,
 
 
     # What is the impact of additional solar
-    Ss2 = np.add(Ss, vre_gr_sol)
+    Ss2 = _smooth_cap_share(raw_Ss + vre_gr_sol)
     vre_powers_solar = np.array([np.ones(len(Sw)), Sw, Ss2, Sw**2, np.multiply(Sw, Ss2), Ss2**2, Sw**3, np.multiply(Sw**2, Ss2), np.multiply(Sw, Ss2**2), Ss2**3])
     vre_powers_solar = vre_powers_solar.transpose()
 
     # What is the impact of additional wind
-    Sw2 = np.add(Sw, vre_gr_wind)
+    Sw2 = _smooth_cap_share(raw_Sw + vre_gr_wind)
     vre_powers_wind = np.array([np.ones(len(Sw2)), Sw2, Ss, Sw2**2, np.multiply(Sw2, Ss), Ss**2, Sw2**3, np.multiply(Sw2**2, Ss), np.multiply(Sw2, Ss**2), Ss**3])
     vre_powers_wind = vre_powers_wind.transpose()
 
