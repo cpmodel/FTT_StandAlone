@@ -39,12 +39,17 @@ def feqs(a):
 
 
 def _smooth_cap_share(share, knee=0.9, cap=1.0):
-    """Smoothly saturate RLDC VRE shares above the calibration knee."""
+    """Smoothly saturate RLDC VRE shares above the calibration knee.
+
+    Values at or below knee are unchanged; larger values approach cap
+    exponentially, avoiding the discontinuity of a hard clip.
+    """
     if cap <= knee:
         raise ValueError("cap must be greater than knee")
     share = np.asarray(share, dtype=float)
     excess = np.maximum(share - knee, 0.0)
-    return np.where(share > knee, knee + (cap - knee) * (1.0 - np.exp(-excess / (cap - knee))), share)
+    return np.where(share > knee, knee + (cap - knee) * 
+                    (1.0 - np.exp(-excess / (cap - knee))), share)
 
 
 def get_wind_solar_indices(titles):
