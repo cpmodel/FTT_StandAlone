@@ -181,7 +181,7 @@ def get_lcof(data, titles, carbon_costs, year):
 
     # Upfront cost (base, policy, standard deviation)
     upfront = purchase_cost_per_km / load
-    upfront_pol = (bztc[:, :, c6ti['12 CO2 emissions (gCO2/km)']] * data['RZCO'][:, None]  # CO2-dependent tax
+    upfront_pol = (bztc[:, :, c6ti['12 CO2 emissions (gCO2/km)']] * data['RZCO'][:, None] / mileage  # CO2-dependent tax
                    + purchase_cost_per_km * ztvt                                          # Registration tax or subsidy
                    ) / load
     upfront_sd = bztc[:, :, c6ti['2 Std of purchase cost']] / mileage / load
@@ -191,7 +191,7 @@ def get_lcof(data, titles, carbon_costs, year):
               + bztc[:, :, c6ti['5 O&M costs (USD/km)']]) / load
     annual_pol = (carbon_costs                                  # Carbon tax
                   + data['RZFT'][:, None] * energy_use * taxable_fuels   # Fuel tax or subsidy
-                  + ztrt                                        # Yearly road tax
+                  + ztrt / mileage                              # Yearly road tax
                   ) / load
     annual_sd = np.sqrt(bztc[:, :, c6ti['4 std fuel cost']]**2
                         + bztc[:, :, c6ti['6 std O&M']]**2) / load
